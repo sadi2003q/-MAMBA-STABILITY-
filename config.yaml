@@ -29,3 +29,9 @@ stage4_versions:
     predict_change: true
     use_scaling: true
     use_anchor: true
+
+
+gated_predictor:
+  model_width: 12        # features flowing between layers (main: d_model)
+  gate_width: 44         # width inside each gated layer (main: ffn_hidden)
+  number_of_layers: 2    # main: n_layers
