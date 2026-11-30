@@ -147,7 +147,11 @@ def build_summary(exp_cfg: dict, rows: list[dict], quick: bool = False) -> tuple
                 bullets.append(f"{label}: 50-step error {pct:+.0f}% against the baseline → {word(pct)}{extra}.")
                 if a["diverged"]:
                     bullets.append(f"  ({a['diverged']} of {a['runs']} runs of it blew up and are left out.)")
-                if role == "ablation" and abs(pct) > thr:
+                # In an ablation-type experiment a "control" arm also changes one thing against the baseline
+                # (for example exp04's memory-removed arm), so it counts towards the decision too.
+                # Before 30 November 2026 only "ablation" arms counted, which made exp04 print a wrong
+                # "NOT worth confirming" line.
+                if role in ("ablation", "control") and abs(pct) > thr:
                     decision_hits.append(f"{label} in '{group}' ({pct:+.0f}%)")
                 if role == "proposed":
                     ok = (pct <= -thr and (one is None or one <= float(rule.get("one_step_tolerance_percent", 10)))

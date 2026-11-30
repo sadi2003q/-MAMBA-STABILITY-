@@ -51,7 +51,13 @@ from src.utils.seed import set_seed  # noqa: E402
 
 FAMILY_NAMES = {"mamba_full": "Full Mamba",
                 "ssm_minimal": "Simplified Mamba",
-                "lstm": "Long Short-Term Memory network"}
+                "lstm": "Long Short-Term Memory network",
+                "chain_mamba": "Chain-Mamba",
+                "gru": "Gated recurrent unit",
+                "mlp": "Multilayer perceptron"}
+
+# Models that have no stability guarantee at all (no Mamba decay inside them)
+MODELS_WITHOUT_GUARANTEE = ["lstm", "gru", "mlp"]
 GUARANTEE_NAMES = {"certified": "guarantee on", "free_sign": "guarantee removed"}
 TRAINING_NAMES = {"teacher_forcing": "teacher forcing", "chained": "chained training", "direct": "direct"}
 
@@ -101,8 +107,16 @@ def describe_run(cfg):
     """Plain-language labels for one run."""
     model_name = cfg["model"]["name"]
     family = FAMILY_NAMES.get(model_name, model_name)
-    if model_name == "lstm":
+
+    # Chain-Mamba with its memory switched off (mixer: false) is a different model: give it its own name
+    memory_switched_off = cfg["model"].get("mixer", True) is False
+    if model_name == "chain_mamba" and memory_switched_off:
+        family = "Memory-removed predictor"
+
+    if model_name in MODELS_WITHOUT_GUARANTEE:
         guarantee = "no guarantee"
+    elif model_name == "chain_mamba" and memory_switched_off:
+        guarantee = "no memory"
     else:
         decay_mode = cfg["model"].get("decay_mode", "certified")
         guarantee = GUARANTEE_NAMES.get(decay_mode, decay_mode)

@@ -556,6 +556,24 @@ Chain-Mamba 0.0653; without memory is lower at every width.
     --ask-first no
 ```
 
+### arXiv version — every test on seed 0 in one command (home Ubuntu machine, processor)
+
+`scripts/run_arxiv_seed0.sh` runs, in order: the mathematical checks (a01–a06), the architecture checks, training of
+every model the arXiv draft needs (exp04, exp05 ablations, exp03d, exp03c, exp03b, exp03, exp01d; seed 0, processor),
+the error diagnosis on the trained models, closed-loop control with our predictor and five rivals, and finally one
+summary with every table: `outputs/arxiv_seed0/summary.md` (plus one CSV file per table). About 5–7 hours. Training
+resumes, so after an interruption run the same command again. A failed step is listed at the end; the rest still runs.
+
+```bash
+# code check first (tiny data, 2 rounds; numbers mean nothing; output folders end in _quick)
+QUICK=yes bash scripts/run_arxiv_seed0.sh
+
+# the real run, kept alive after closing the terminal; follow it with: tail -f arxiv_run.log
+nohup bash scripts/run_arxiv_seed0.sh > arxiv_run.log 2>&1 &
+```
+
+To rebuild only the tables from finished runs: `python tools/arxiv_tables.py`.
+
 ### Model predictive control, step 1 — bring the oscillator to rest
 
 Settings, hypothesis and decision rule: `configs/control/mpc01_stabilise.yaml`. Code: `src/control/` (predictors,

@@ -1,0 +1,190 @@
+name: exp05_memory_removed_ablations
+inherit: [../base.yaml, ../systems/vanderpol.yaml]
+
+question: "Which parts of the memory-removed predictor and its training actually make 50-step chained prediction work?"
+hypothesis: >
+  Removing the state anchor, or going back to the old training, makes the memory-removed predictor's 50-step
+  chained error more than 20% worse. For the other single removals (output scaling, the 5 -> 50 step schedule,
+  the one-step loss, half the training rounds) no direction is claimed in advance.
+
+# --------------------------------------------------------------------------------------------
+# Why this experiment exists (written 30 November 2026, before any result):
+#
+# The arXiv version of the paper says "the anchor and the training recipe are what make chained prediction work".
+# Until now that rested on one comparison (Chain-Mamba with memory: 0.0653 with the recipe, 0.337 without).
+# This experiment removes ONE piece at a time from the memory-removed predictor (exp04 chain_mamba_no_memory,
+# 3,286 parameters, 0.0476 on the home Ubuntu processor, seed 0), so each piece gets its own number.
+# "Plain layers instead of gated layers" is not repeated here: exp03d (multilayer perceptron + anchor + recipe)
+# already is that comparison.
+#
+# The baseline arm is the same model as exp04 chain_mamba_no_memory, retrained here so that every number in the
+# ablation table comes from the same experiment folder and the same machine.
+# --------------------------------------------------------------------------------------------
+
+math_signal:
+  signal: POSITIVE for the anchor; INCONCLUSIVE for the other pieces
+  what_was_checked: >
+    (1) a06 (least-squares fit of the true Van der Pol one-step change on [position, velocity, push]): a linear
+    map explains 100% of the position change and 78% of the velocity change. With the anchor the network only
+    learns the remaining curved term mu * dt * x1^2 * x2; without it the gated layers must also rebuild the
+    whole linear step through normalised features, so a clearly larger error is expected.
+    (2) The old training (40 rounds, learning rate 0.001, no schedule of chain length, no one-step loss) gave
+    5 times the error for Chain-Mamba with memory (0.337 against 0.0653, home Ubuntu processor).
+    (3) Output scaling only multiplies the change by fixed numbers (the spread of the true changes); a network
+    can learn the same factor in its last layer, so it changes the starting point of training, not what can be
+    represented. No equation says how much that matters after 80 rounds.
+    (4) Sizes: removing the anchor removes 8 parameters (3,278 against 3,286); every other arm has exactly
+    3,286. Output scaling is a fixed buffer, not a parameter.
+  prediction: >
+    no_anchor and old_training: 50-step error more than 20% above no_memory_full. no_output_scaling,
+    no_horizon_schedule, no_one_step_loss, half_training_rounds: not predicted.
+  assumptions: >
+    processor only (--device cpu); same data, windows, seed and evaluation code as exp04; one seed shows
+    direction only.
+
+arms:
+  - name: no_memory_full
+    label: "Memory-removed predictor, everything on"
+    model: ../models/chain_mamba.yaml
+    training_regime: chained
+    group: chained
+    role: baseline
+    overrides:
+      model: {mixer: false, ffn_hidden: 44}
+      training:
+        epochs: 80
+        batch_size: 128
+        lr: 2.0e-3
+        lr_schedule: cosine
+        warmup_epochs: 3
+        lr_final_fraction: 0.01
+        rollout_curriculum: {start: 5, epochs: 25}
+        teacher_aux_weight: 0.5
+        state_noise_std: 0.0
+        checkpoint_every: 5
+    why: the full model and the full recipe (same settings as exp04 chain_mamba_no_memory)
+
+  - name: no_anchor
+    label: "Without the state anchor"
+    model: ../models/chain_mamba.yaml
+    training_regime: chained
+    group: chained
+    role: ablation
+    expected: worse
+    overrides:
+      model: {mixer: false, ffn_hidden: 44}
+      readout: {linear_skip: false}          # the anchor (linear shortcut from [state, push] to the change) is off
+      training:
+        epochs: 80
+        batch_size: 128
+        lr: 2.0e-3
+        lr_schedule: cosine
+        warmup_epochs: 3
+        lr_final_fraction: 0.01
+        rollout_curriculum: {start: 5, epochs: 25}
+        teacher_aux_weight: 0.5
+        state_noise_std: 0.0
+        checkpoint_every: 5
+    why: how much of the result the anchor carries
+
+  - name: no_output_scaling
+    label: "Without the output scaling"
+    model: ../models/chain_mamba.yaml
+    training_regime: chained
+    group: chained
+    role: ablation
+    overrides:
+      model: {mixer: false, ffn_hidden: 44}
+      readout: {increment_normalisation: false}   # the change is no longer multiplied by the spread of true changes
+      training:
+        epochs: 80
+        batch_size: 128
+        lr: 2.0e-3
+        lr_schedule: cosine
+        warmup_epochs: 3
+        lr_final_fraction: 0.01
+        rollout_curriculum: {start: 5, epochs: 25}
+        teacher_aux_weight: 0.5
+        state_noise_std: 0.0
+        checkpoint_every: 5
+    why: is the output scaling needed?
+
+  - name: no_horizon_schedule
+    label: "Without the 5 -> 50 step schedule"
+    model: ../models/chain_mamba.yaml
+    training_regime: chained
+    group: chained
+    role: ablation
+    overrides:
+      model: {mixer: false, ffn_hidden: 44}
+      training:                               # no rollout_curriculum line -> full 50-step chains from the first round
+        epochs: 80
+        batch_size: 128
+        lr: 2.0e-3
+        lr_schedule: cosine
+        warmup_epochs: 3
+        lr_final_fraction: 0.01
+        teacher_aux_weight: 0.5
+        state_noise_std: 0.0
+        checkpoint_every: 5
+    why: is training on short chains first needed?
+
+  - name: no_one_step_loss
+    label: "Without the extra one-step loss"
+    model: ../models/chain_mamba.yaml
+    training_regime: chained
+    group: chained
+    role: ablation
+    overrides:
+      model: {mixer: false, ffn_hidden: 44}
+      training:
+        epochs: 80
+        batch_size: 128
+        lr: 2.0e-3
+        lr_schedule: cosine
+        warmup_epochs: 3
+        lr_final_fraction: 0.01
+        rollout_curriculum: {start: 5, epochs: 25}
+        teacher_aux_weight: 0.0               # the extra one-step loss is off
+        state_noise_std: 0.0
+        checkpoint_every: 5
+    why: is the extra one-step loss needed?
+
+  - name: half_training_rounds
+    label: "40 training rounds instead of 80"
+    model: ../models/chain_mamba.yaml
+    training_regime: chained
+    group: chained
+    role: ablation
+    overrides:
+      model: {mixer: false, ffn_hidden: 44}
+      training:
+        epochs: 40                            # half the training rounds; everything else as the full recipe
+        batch_size: 128
+        lr: 2.0e-3
+        lr_schedule: cosine
+        warmup_epochs: 3
+        lr_final_fraction: 0.01
+        rollout_curriculum: {start: 5, epochs: 25}
+        teacher_aux_weight: 0.5
+        state_noise_std: 0.0
+        checkpoint_every: 5
+    why: is the gain just longer training?
+
+  - name: old_training
+    label: "Old training (whole recipe removed)"
+    model: ../models/chain_mamba.yaml
+    training_regime: chained
+    group: chained
+    role: ablation
+    expected: worse
+    overrides:
+      model: {mixer: false, ffn_hidden: 44}   # no training block -> the old training from base.yaml
+    why: >
+      the same model trained exactly like exp01d (40 rounds, batch 256, learning rate 0.001, multiplied by 0.97
+      after every round, no chain-length schedule, no one-step loss)
+
+decision_rule:
+  type: ablation
+  metric: rollout_rmse          # root-mean-square error averaged over the 50 chained-prediction steps
+  threshold_percent: 20
