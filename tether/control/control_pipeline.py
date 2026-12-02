@@ -14,9 +14,9 @@ import numpy as np
 import torch
 import yaml
 
-from tether.console import ConsoleLog, progress_bar
+from tether.console import ConsoleLog, progress_bar, short_path
 from tether.control.closed_loop import run_closed_loop, run_metrics
-from tether.control.control_report import (CONTROLLER_LABELS, apply_pass_rules, make_control_summary,
+from tether.control.control_report import (CONTROLLER_LABELS, apply_pass_rules, control_summary_parts,
                                            save_rows, summarise_controller)
 from tether.control.control_visualize import plot_first_start_over_time, plot_paths
 from tether.control.controller import PredictiveController
@@ -25,7 +25,7 @@ from tether.load_equation import load_system
 from tether.make_data import build_dataset, normaliser_from_dictionary
 from tether.model import count_parameters, load_model
 from tether.pipeline import describe_device, find_newest_model, make_run_folder, pick_device
-from tether.report import save_json
+from tether.report import save_json, show_summary
 from tether.training import set_seed
 
 
@@ -161,10 +161,9 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     number_of_threads = int(planner["threads"])
     torch.set_num_threads(number_of_threads)
 
-    log.say(f"Tether — model predictive control on {system.name}")
-    if quick:
-        log.say("  QUICK MODE: code check only — do not read the numbers")
-    log.say(f"  Device: {describe_device(device)}   Processor threads: {number_of_threads}")
+    # The set-up details go to log.txt only (the screen shows progress bars and the final table)
+    log.detail(f"Tether — model predictive control on {system.name}  (quick mode: {quick})")
+    log.detail(f"Device: {describe_device(device)}   Processor threads: {number_of_threads}")
 
     with open(run_folder / "control_used.yaml", "w") as file:
         yaml.safe_dump(control_settings, file, sort_keys=False)
@@ -175,15 +174,16 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     if model_path is None:
         model_path = find_newest_model(results_root, system.name, quick)
         if model_path is None:
-            log.say(f"  No trained model found in {Path(results_root) / system.name / 'training'}.")
-            log.say("  Train one first:  python run.py --system " + system.name + " --task train")
+            training_folder = Path(results_root) / system.name / "training"
+            log.say(f"No trained model found in {short_path(training_folder)}.")
+            log.say("Train one first:  python run.py --system " + system.name + " --task train")
             log.close()
             raise SystemExit(1)
 
     model_path = Path(model_path)
     model, saved = load_model(model_path, device)
     normaliser = normaliser_from_dictionary(saved["normaliser"])
-    log.say(f"  Tether model: {model_path}  ({count_parameters(model):,} parameters)")
+    log.detail(f"Tether model: {model_path}  ({count_parameters(model):,} parameters)")
     log.detail(f"Model path: {model_path.resolve()}")
 
     # The data settings the model was trained with (used to rebuild the test trajectory for the check)
@@ -197,8 +197,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
                                            system.number_of_inputs())
     tether_predictor = TetherPredictor(model, normaliser, device)
 
-    log.say("  Rebuilding the test trajectory for the predictor check ...")
-    dataset = build_dataset(system, quick=quick)
+    dataset = build_dataset(system, quick=quick, show_progress=True)
     test_states, test_inputs = dataset["trajectories"]["test"]
 
     planning_horizon = int(planner["planning_horizon"])
@@ -208,9 +207,9 @@ def control_system(system_folder, results_root="results", model_path=None, devic
 
     check = predictor_check(tether_predictor, true_predictor, test_states, test_inputs, planning_horizon,
                             check_windows, device)
-    log.say(f"  Predictor check ({check['windows']} test pieces, physical units): error after 1 step "
-            f"{check['tether_first_step']:.4f}, after {planning_horizon} steps {check['tether_last_step']:.4f}  "
-            f"(typical state size {check['typical_state_size']:.2f})")
+    log.detail(f"Predictor check ({check['windows']} test pieces, physical units): error after 1 step "
+               f"{check['tether_first_step']:.4f}, after {planning_horizon} steps "
+               f"{check['tether_last_step']:.4f}  (typical state size {check['typical_state_size']:.2f})")
     log.detail(f"True equation after {planning_horizon} steps (should be about 0): {check['true_last_step']:.2e}")
 
     # ------------------------------------------------------------------
@@ -289,16 +288,18 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     # Step 8: planning time for ONE system (what a real controller would need)
     # ------------------------------------------------------------------
     planning_seconds = {}
+    timing_bar = progress_bar(2 * timing_steps, "Timing (one system)", "step")
     for name, controller in controllers.items():
         if controller is None:
             planning_seconds[name] = float("nan")
             continue
         one_start = starts[:1]
         timing_run = run_closed_loop(controller, system.equation, system.time_step, one_start, timing_steps,
-                                     system.number_of_inputs(), device)
+                                     system.number_of_inputs(), device, bar=timing_bar)
         planning_seconds[name] = float(np.median(timing_run["plan_seconds"]))
         log.detail(f"{name}: planning time per step for one system, median "
                    f"{planning_seconds[name] * 1000:.1f} ms over {timing_steps} steps")
+    timing_bar.close()
 
     # ------------------------------------------------------------------
     # Step 9: results per controller and the pass rules
@@ -330,11 +331,6 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     all_numbers["decision"] = decision
     save_json(all_numbers, run_folder / "metrics.json")
 
-    summary_text = make_control_summary(system.name, task["scored_state"], per_controller, decision, check,
-                                        pass_rules, system.time_step, planning_horizon, quick)
-    with open(run_folder / "summary.md", "w") as file:
-        file.write(summary_text + "\n")
-
     # ------------------------------------------------------------------
     # Step 11: pictures
     # ------------------------------------------------------------------
@@ -345,12 +341,17 @@ def control_system(system_folder, results_root="results", model_path=None, devic
                                plots_folder / "first_start_over_time.png")
 
     # ------------------------------------------------------------------
-    # Step 12: show the summary and finish
+    # Step 12: the summary (screen + log.txt + summary.md) and finish
     # ------------------------------------------------------------------
-    log.say("")
-    log.say(summary_text)
-    log.say("")
-    log.say(f"Files: {run_folder}")
+    goal_pieces = []
+    for i in range(system.number_of_states()):
+        goal_pieces.append(f"{system.state_names[i]} {goal_state[i]:g}")
+    goal_text = ", ".join(goal_pieces)
+
+    parts = control_summary_parts(system.name, task["scored_state"], goal_text, number_of_starts,
+                                  steps * system.time_step, model_path, per_controller, decision, check,
+                                  pass_rules, planning_horizon, quick)
+    show_summary(parts, run_folder, log)
     log.close()
 
     return run_folder

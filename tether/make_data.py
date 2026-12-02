@@ -26,6 +26,8 @@ data is identical to the data behind the earlier results.
 import numpy as np
 import torch
 
+from tether.console import progress_bar
+
 
 # ==========================================================================================================
 # 1. Simulating the true system
@@ -414,7 +416,7 @@ def cut_windows(states, inputs, normaliser, length, stride, max_windows, rng):
 # ==========================================================================================================
 # 5. Everything together
 # ==========================================================================================================
-def build_dataset(system, quick=False):
+def build_dataset(system, quick=False, show_progress=False):
     """
     Make the training, validation and test data for one system.
 
@@ -424,6 +426,8 @@ def build_dataset(system, quick=False):
         From load_system().
     quick : bool
         True = code check only: keep very few windows so it finishes in seconds.
+    show_progress : bool
+        True = show a progress bar while the three trajectories are simulated.
 
     Returns
     -------
@@ -452,10 +456,18 @@ def build_dataset(system, quick=False):
     step_counts["validation"] = int(data_settings["validation_steps"])
     step_counts["test"] = int(data_settings["test_steps"])
 
+    if show_progress:
+        bar = progress_bar(3, "Making data", "trajectory")
+
     trajectories = {}
     for part in ["train", "validation", "test"]:
         states, inputs = make_one_trajectory(system, step_counts[part], rng)
         trajectories[part] = (states, inputs)
+        if show_progress:
+            bar.update(1)
+
+    if show_progress:
+        bar.close()
 
     # Step 3: normalisation numbers from the TRAINING trajectory only
     train_states, train_inputs = trajectories["train"]

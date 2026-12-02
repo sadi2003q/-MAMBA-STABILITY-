@@ -18,13 +18,13 @@ from pathlib import Path
 import torch
 import yaml
 
-from tether.console import ConsoleLog
+from tether.console import ConsoleLog, short_path
 from tether.load_equation import load_system
 from tether.make_data import build_dataset
 from tether.model import count_parameters, load_model, save_model
 from tether.predict import example_prediction, test_horizons
-from tether.report import (make_prediction_summary, make_summary, save_json, save_summary,
-                           save_training_log)
+from tether.report import (prediction_summary_parts, save_json, save_training_log, show_summary,
+                           training_summary_parts)
 from tether.training import train_tether
 from tether.visualize import (plot_error_vs_step, plot_phase_picture, plot_training_curves,
                               plot_true_vs_predicted_over_time)
@@ -179,11 +179,10 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
         device_name = system.settings.get("device", "cpu")
     device = pick_device(device_name)
 
-    log.say(f"Tether — training on {system.name}")
-    if quick:
-        log.say("  QUICK MODE: code check only — do not read the numbers")
-    log.say(f"  States: {system.state_names}   Inputs: {system.input_names}   "
-            f"Time step: {system.time_step} s   Device: {describe_device(device)}")
+    # The set-up details go to log.txt only (the screen shows progress bars and the final table)
+    log.detail(f"Tether — training on {system.name}  (quick mode: {quick})")
+    log.detail(f"States: {system.state_names}   Inputs: {system.input_names}   "
+               f"Time step: {system.time_step} s   Device: {describe_device(device)}")
 
     # Step 2b: keep an exact copy of the knobs used, next to the results
     with open(run_folder / "config_used.yaml", "w") as file:
@@ -192,10 +191,9 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
     # ------------------------------------------------------------------
     # Step 3: make the data from the equation
     # ------------------------------------------------------------------
-    log.say("  Making data from the equation ...")
-    dataset = build_dataset(system, quick=quick)
-    log.say(f"  Training windows: {dataset['train_states'].shape[0]:,}   "
-            f"Validation windows: {dataset['validation_states'].shape[0]:,}")
+    dataset = build_dataset(system, quick=quick, show_progress=True)
+    log.detail(f"Training windows: {dataset['train_states'].shape[0]:,}   "
+               f"Validation windows: {dataset['validation_states'].shape[0]:,}")
     log.detail(f"Normalisation numbers: {dataset['normaliser'].to_dictionary()}")
     log.detail(f"Typical one-step change (normalised): {dataset['increment_spread'].tolist()}")
 
@@ -211,11 +209,10 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
     # ------------------------------------------------------------------
     # Step 5: test at every horizon
     # ------------------------------------------------------------------
-    log.say("  Testing chained prediction at every horizon ...")
-    horizon_results = test_horizons(model, system, dataset, device, quick=quick)
+    horizon_results = test_horizons(model, system, dataset, device, quick=quick, show_progress=True)
 
     # ------------------------------------------------------------------
-    # Step 6: numbers and summary
+    # Step 6: numbers
     # ------------------------------------------------------------------
     metrics = {}
     metrics["system"] = system.name
@@ -232,10 +229,6 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
         "bad_batches": record["bad_batches"],
     }
     save_json(metrics, run_folder / "metrics.json")
-
-    summary = make_summary(system, horizon_results, record, number_of_parameters, describe_device(device),
-                           quick)
-    save_summary(summary, run_folder / "summary.md")
 
     # ------------------------------------------------------------------
     # Step 7: pictures
@@ -256,11 +249,11 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
     plot_training_curves(record["rows"], plots_folder / "training_curves.png")
 
     # ------------------------------------------------------------------
-    # Step 8: show the summary and finish
+    # Step 8: the summary (screen + log.txt + summary.md) and finish
     # ------------------------------------------------------------------
-    log.say("")
-    log.say(summary)
-    log.say(f"Files: {run_folder}")
+    parts = training_summary_parts(system, horizon_results, record, number_of_parameters,
+                                   describe_device(device), quick)
+    show_summary(parts, run_folder, log)
     log.close()
 
     return run_folder
@@ -313,9 +306,7 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     run_folder = make_run_folder(results_root, system.name, "predict", quick)
     log = ConsoleLog(run_folder / "log.txt")
 
-    log.say(f"Tether — prediction test on {system.name} (no training)")
-    if quick:
-        log.say("  QUICK MODE: code check only — do not read the numbers")
+    log.detail(f"Tether — prediction test on {system.name}, no training  (quick mode: {quick})")
 
     # ------------------------------------------------------------------
     # Step 3: the trained model
@@ -323,15 +314,16 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     if model_path is None:
         model_path = find_newest_model(results_root, system.name, quick)
         if model_path is None:
-            log.say(f"  No trained model found in {Path(results_root) / system.name / 'training'}.")
-            log.say("  Train one first:  python run.py --system " + system.name + " --task train")
+            training_folder = Path(results_root) / system.name / "training"
+            log.say(f"No trained model found in {short_path(training_folder)}.")
+            log.say("Train one first:  python run.py --system " + system.name + " --task train")
             log.close()
             raise SystemExit(1)
 
     model_path = Path(model_path)
     model, saved = load_model(model_path, device)
-    log.say(f"  Tether model: {model_path}  ({count_parameters(model):,} parameters)")
-    log.say(f"  Device: {describe_device(device)}")
+    log.detail(f"Tether model: {model_path}  ({count_parameters(model):,} parameters)")
+    log.detail(f"Device: {describe_device(device)}")
 
     # ------------------------------------------------------------------
     # Step 4: settings: the saved ones, with the CURRENT prediction block
@@ -349,17 +341,15 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     # ------------------------------------------------------------------
     # Step 5: rebuild the test trajectory (the same data seed -> the same test data)
     # ------------------------------------------------------------------
-    log.say("  Rebuilding the test data from the equation ...")
-    dataset = build_dataset(system, quick=quick)
+    dataset = build_dataset(system, quick=quick, show_progress=True)
 
     # ------------------------------------------------------------------
     # Step 6: the prediction test at every horizon
     # ------------------------------------------------------------------
-    log.say("  Testing chained prediction at every horizon ...")
-    horizon_results = test_horizons(model, system, dataset, device, quick=quick)
+    horizon_results = test_horizons(model, system, dataset, device, quick=quick, show_progress=True)
 
     # ------------------------------------------------------------------
-    # Step 7: numbers and summary
+    # Step 7: numbers
     # ------------------------------------------------------------------
     metrics = {}
     metrics["system"] = system.name
@@ -369,10 +359,6 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     metrics["parameters"] = count_parameters(model)
     metrics["horizons"] = horizon_results
     save_json(metrics, run_folder / "metrics.json")
-
-    summary = make_prediction_summary(system, horizon_results, count_parameters(model), str(model_path),
-                                      describe_device(device), quick)
-    save_summary(summary, run_folder / "summary.md")
 
     # ------------------------------------------------------------------
     # Step 8: pictures (no training curves: nothing was trained)
@@ -392,11 +378,11 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
                        plots_folder / "error_vs_step.png")
 
     # ------------------------------------------------------------------
-    # Step 9: show the summary and finish
+    # Step 9: the summary (screen + log.txt + summary.md) and finish
     # ------------------------------------------------------------------
-    log.say("")
-    log.say(summary)
-    log.say(f"Files: {run_folder}")
+    parts = prediction_summary_parts(system, horizon_results, count_parameters(model), model_path,
+                                     describe_device(device), quick)
+    show_summary(parts, run_folder, log)
     log.close()
 
     return run_folder

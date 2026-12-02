@@ -25,6 +25,7 @@ import math
 import numpy as np
 import torch
 
+from tether.console import progress_bar
 from tether.make_data import cut_windows
 
 
@@ -167,7 +168,7 @@ def errors_for_one_horizon(model, state_windows, input_windows, normaliser, cont
     return result
 
 
-def test_horizons(model, system, dataset, device, quick=False):
+def test_horizons(model, system, dataset, device, quick=False, show_progress=False):
     """
     The horizon test: chained error at every horizon in prediction.horizons_to_test.
 
@@ -182,6 +183,8 @@ def test_horizons(model, system, dataset, device, quick=False):
     device : torch.device
     quick : bool
         True = only a few windows (code check).
+    show_progress : bool
+        True = show a progress bar (one step per horizon).
 
     Returns
     -------
@@ -208,8 +211,12 @@ def test_horizons(model, system, dataset, device, quick=False):
     test_states, test_inputs = dataset["trajectories"]["test"]
     normaliser = dataset["normaliser"]
 
+    horizons = prediction_settings["horizons_to_test"]
+    if show_progress:
+        bar = progress_bar(len(horizons), "Testing", "horizon")
+
     all_results = []
-    for horizon in prediction_settings["horizons_to_test"]:
+    for horizon in horizons:
         horizon = int(horizon)
 
         # Step 1: test windows for this horizon (the same window-choosing seed as for training)
@@ -221,6 +228,11 @@ def test_horizons(model, system, dataset, device, quick=False):
         result = errors_for_one_horizon(model, state_windows, input_windows, normaliser, context_steps,
                                         horizon, device)
         all_results.append(result)
+        if show_progress:
+            bar.update(1)
+
+    if show_progress:
+        bar.close()
 
     return all_results
 

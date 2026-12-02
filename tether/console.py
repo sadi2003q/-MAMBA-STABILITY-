@@ -18,6 +18,123 @@ from pathlib import Path
 
 from tqdm import tqdm
 
+# The repository folder (the folder that holds run.py and tether/). Paths are shown relative to it.
+REPOSITORY = Path(__file__).resolve().parents[1]
+
+
+def short_path(path):
+    """
+    A path written relative to the repository, for showing on the screen.
+
+    Parameters
+    ----------
+    path : str or Path
+
+    Returns
+    -------
+    str
+
+    Example
+    -------
+        short_path("/home/me/tether-library/results/van_der_pol/training/2026-12-02_16-03-53")
+        # -> "results/van_der_pol/training/2026-12-02_16-03-53"
+    """
+    full_path = Path(path).resolve()
+
+    # Step 1: inside the repository -> show the part after the repository folder
+    try:
+        relative = full_path.relative_to(REPOSITORY)
+        return str(relative)
+    except ValueError:
+        pass
+
+    # Step 2: outside the repository -> show it relative to the folder the command was run from, if possible
+    try:
+        relative = full_path.relative_to(Path.cwd())
+        return str(relative)
+    except ValueError:
+        return str(path)
+
+
+def draw_table(headers, rows, left_aligned_columns=None):
+    """
+    Draw a table with box lines, for the screen.
+
+    Parameters
+    ----------
+    headers : list of str
+        Column titles.
+    rows : list of lists of str
+        One list per row, one text per column.
+    left_aligned_columns : list of int or None
+        Column numbers whose text is aligned to the left. All other columns are aligned to the right
+        (good for numbers). None = only column 0 is left-aligned.
+
+    Returns
+    -------
+    list of str   (one string per line)
+
+    Example
+    -------
+        lines = draw_table(["Horizon", "Error"], [["10", "0.0205"], ["50", "0.0476"]])
+        for line in lines:
+            print(line)
+
+        ┌─────────┬────────┐
+        │ Horizon │  Error │
+        ├─────────┼────────┤
+        │ 10      │ 0.0205 │
+        │ 50      │ 0.0476 │
+        └─────────┴────────┘
+    """
+    if left_aligned_columns is None:
+        left_aligned_columns = [0]
+
+    number_of_columns = len(headers)
+
+    # Step 1: the width of each column = its longest text
+    widths = []
+    for column in range(number_of_columns):
+        longest = len(headers[column])
+        for row in rows:
+            longest = max(longest, len(row[column]))
+        widths.append(longest)
+
+    # Step 2: the three kinds of border lines
+    top_parts = []
+    middle_parts = []
+    bottom_parts = []
+    for width in widths:
+        top_parts.append("─" * (width + 2))
+        middle_parts.append("─" * (width + 2))
+        bottom_parts.append("─" * (width + 2))
+    top_line = "┌" + "┬".join(top_parts) + "┐"
+    middle_line = "├" + "┼".join(middle_parts) + "┤"
+    bottom_line = "└" + "┴".join(bottom_parts) + "┘"
+
+    # Step 3: one text line from a list of cells
+    def text_line(cells, is_header):
+        pieces = []
+        for column in range(number_of_columns):
+            cell = cells[column]
+            width = widths[column]
+            if is_header or column in left_aligned_columns:
+                pieces.append(" " + cell.ljust(width) + " ")
+            else:
+                pieces.append(" " + cell.rjust(width) + " ")
+        return "│" + "│".join(pieces) + "│"
+
+    # Step 4: put it all together
+    lines = []
+    lines.append(top_line)
+    lines.append(text_line(headers, True))
+    lines.append(middle_line)
+    for row in rows:
+        lines.append(text_line(row, False))
+    lines.append(bottom_line)
+
+    return lines
+
 
 class ConsoleLog:
     """

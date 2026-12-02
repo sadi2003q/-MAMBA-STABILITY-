@@ -12,6 +12,8 @@ import math
 
 import numpy as np
 
+from tether.console import short_path
+
 CONTROLLER_LABELS = {
     "no_control": "No control (input = 0)",
     "true_equation_mpc": "Predictive control, true equation",
@@ -138,86 +140,105 @@ def format_number(value, digits=3):
     return f"{value:.{digits}g}"
 
 
-def make_control_summary(system_name, scored_state, per_controller, decision, check, pass_rules,
-                         time_step, planning_horizon, quick):
+def pass_or_fail(passed):
+    """The word shown next to each pass rule."""
+    if passed:
+        return "✓ pass"
+    return "✗ fail"
+
+
+def control_summary_parts(system_name, scored_state, goal_text, number_of_starts, seconds_per_run,
+                          model_path, per_controller, decision, check, pass_rules, planning_horizon, quick):
     """
-    The plain-language summary of a control run.
+    What to say after a control run (shown with screen_text / markdown_text from tether.report).
 
     Parameters
     ----------
     system_name : str
     scored_state : str
         Name of the scored state (task.scored_state).
+    goal_text : str
+        The goal, for example "position 0, velocity 0".
+    number_of_starts : int
+    seconds_per_run : float
+    model_path : Path
     per_controller : dict
     decision : dict
         From apply_pass_rules().
     check : dict
         From the predictor check (errors of Tether's plans on test data).
     pass_rules : dict
-    time_step : float
     planning_horizon : int
     quick : bool
 
     Returns
     -------
-    str
+    dict   (title, info, headers, rows, left_aligned, notes)
     """
-    lines = []
-
+    # Part 1: title and info lines
+    title = f"Model predictive control on {system_name}  ·  goal: {goal_text}"
     if quick:
-        lines.append(f"CONTROL RESULT — {system_name}   (QUICK MODE: code check only — do not read the numbers)")
-    else:
-        lines.append(f"CONTROL RESULT — {system_name}")
-    lines.append("")
+        title = title + "  ·  QUICK MODE (code check only, do not read the numbers)"
 
-    # Part 1: the table
-    lines.append(f"  {'':36s} {'At rest':>10s} {'Tracking error':>15s} {'Settle time':>12s} "
-                 f"{'Final distance':>15s} {'Planning time':>14s}")
-    lines.append(f"  {'':36s} {'':>10s} {'(smaller=better)':>15s} {'(seconds)':>12s} "
-                 f"{'(median)':>15s} {'(1 system)':>14s}")
+    info = []
+    info.append(f"{number_of_starts} starting points  ·  {seconds_per_run:g} s each  ·  "
+                f"Tether model: {short_path(model_path)}")
+
+    # Part 2: one row per controller
+    headers = ["Controller", "At rest", f"Tracking error ({scored_state})", "Settle time (s)",
+               "Final distance", "Planning time"]
+    rows = []
     for name, summary in per_controller.items():
-        at_rest_text = f"{summary['at_rest']} of {summary['starts']}"
         if math.isnan(summary["median_planning_seconds"]):
             planning_text = "—"
         else:
             planning_text = f"{summary['median_planning_seconds'] * 1000:.0f} ms"
-        lines.append(f"  {CONTROLLER_LABELS[name]:36s} {at_rest_text:>10s} "
-                     f"{format_number(summary['median_tracking_error']):>15s} "
-                     f"{format_number(summary['median_settle_time']):>12s} "
-                     f"{format_number(summary['median_final_distance']):>15s} {planning_text:>14s}")
-    lines.append(f"  Tracking error = sum over time of ({scored_state} - goal)^2. Numbers are medians over the "
-                 f"starting points.")
+
+        row = []
+        row.append(CONTROLLER_LABELS[name])
+        row.append(f"{summary['at_rest']} / {summary['starts']}")
+        row.append(format_number(summary["median_tracking_error"]))
+        row.append(format_number(summary["median_settle_time"]))
+        row.append(format_number(summary["median_final_distance"]))
+        row.append(planning_text)
+        rows.append(row)
+
+    # Part 3: the pass rules, one line each, then the decision
+    tether = per_controller["tether_mpc"]
+    limit_percent = float(pass_rules["max_error_above_true_percent"])
+    limit_ms = float(pass_rules["max_planning_seconds"]) * 1000
+
+    notes = []
+    notes.append(f"Medians over the starting points. Tracking error = sum over time of "
+                 f"({scored_state} - goal)^2, smaller is better.")
     for name, summary in per_controller.items():
         if summary["blew_up"] > 0:
-            lines.append(f"  {CONTROLLER_LABELS[name]}: {summary['blew_up']} of {summary['starts']} runs blew up.")
-    lines.append("")
-
-    # Part 2: what it means
-    tether = per_controller["tether_mpc"]
-    lines.append("What this means:")
-    lines.append(f"  • Tether against the true equation: tracking error {decision['percent_vs_true']:+.0f}% "
-                 f"(the rule allows up to +{float(pass_rules['max_error_above_true_percent']):.0f}%).")
-    lines.append(f"  • Tether's planning error on test data: {check['tether_first_step']:.4f} after 1 step, "
+            notes.append(f"{CONTROLLER_LABELS[name]}: {summary['blew_up']} of {summary['starts']} runs blew up.")
+    notes.append("")
+    notes.append("Pass rules for Tether (fixed before running):")
+    notes.append(f"  {pass_or_fail(decision['all_at_rest'])}   all starts at rest: "
+                 f"{tether['at_rest']} of {tether['starts']}")
+    notes.append(f"  {pass_or_fail(decision['error_within_limit'])}   tracking error vs true equation: "
+                 f"{decision['percent_vs_true']:+.0f}%  (limit +{limit_percent:.0f}%)")
+    notes.append(f"  {pass_or_fail(decision['planning_fast_enough'])}   planning time: "
+                 f"{tether['median_planning_seconds'] * 1000:.0f} ms  (limit {limit_ms:.0f} ms)")
+    notes.append("")
+    if decision["passed"]:
+        notes.append("Decision: PASSED")
+    else:
+        notes.append("Decision: NOT YET")
+    notes.append(f"Tether's plan error on test data: {check['tether_first_step']:.4f} after 1 step, "
                  f"{check['tether_last_step']:.4f} after {planning_horizon} steps "
                  f"(typical state size {check['typical_state_size']:.2f}).")
-    lines.append(f"  • Planning must finish within the time step ({time_step} s): Tether needs "
-                 f"{tether['median_planning_seconds'] * 1000:.0f} ms per step.")
-    lines.append("")
 
-    # Part 3: the decision
-    if decision["passed"]:
-        lines.append("Decision: PASSED (all at rest, tracking error within the limit, planning fast enough).")
-    else:
-        reasons = []
-        if not decision["all_at_rest"]:
-            reasons.append("not every start came to rest")
-        if not decision["error_within_limit"]:
-            reasons.append("tracking error above the limit")
-        if not decision["planning_fast_enough"]:
-            reasons.append("planning too slow")
-        lines.append("Decision: NOT YET (" + "; ".join(reasons) + ").")
-
-    return "\n".join(lines)
+    parts = {}
+    parts["title"] = title
+    parts["info"] = info
+    parts["headers"] = headers
+    parts["rows"] = rows
+    parts["left_aligned"] = [0]
+    parts["notes"] = notes
+    return parts
 
 
 def save_rows(rows, path):

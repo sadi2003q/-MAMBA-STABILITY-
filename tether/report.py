@@ -1,25 +1,31 @@
 """
-Write the results of a training run: numbers, a plain-language summary and the training log.
+Write the results of a run: numbers, a short summary and the training log.
 
 Files written into the run folder:
-    metrics.json      every number (horizon test, training record, model size)
-    train_log.csv     one row per epoch
-    summary.md        a short, plain-language summary (also printed on the screen)
+    metrics.json      every number
+    train_log.csv     one row per epoch (training runs only)
+    summary.md        the summary as a Markdown table (looks good on GitHub and in VS Code)
+
+The SAME summary is shown on the screen as a box table, by show_summary().
+
+A summary is built in two steps:
+    1. ..._summary_parts(...)   decides WHAT to say: a title, a few info lines, a table, notes
+    2. screen_text(parts) / markdown_text(parts)   decides HOW it looks (screen box or Markdown)
 """
 
 import csv
 import json
 import math
 
+from tether.console import draw_table, short_path
 
+
+# ==========================================================================================================
+# Saving files
+# ==========================================================================================================
 def save_json(data, path):
     """
     Save a dictionary as a JSON file (readable text).
-
-    Parameters
-    ----------
-    data : dict
-    path : Path
 
     Example
     -------
@@ -50,9 +56,18 @@ def save_training_log(rows, path):
             writer.writerow(row)
 
 
-def format_number(value):
+def save_summary(text, path):
+    """Save the Markdown summary as summary.md."""
+    with open(path, "w") as file:
+        file.write(text + "\n")
+
+
+# ==========================================================================================================
+# Small text helpers
+# ==========================================================================================================
+def format_number(value, digits=4):
     """
-    Short text for a number: 4 significant digits, or a dash for a missing value.
+    Short text for a number: `digits` significant digits, or a dash for a missing value.
 
     Example
     -------
@@ -63,145 +78,242 @@ def format_number(value):
         return "—"
     if isinstance(value, float) and math.isnan(value):
         return "—"
-    return f"{value:.4g}"
+    return f"{value:.{digits}g}"
 
 
-def make_summary(system, horizon_results, record, number_of_parameters, device_text, quick):
+# ==========================================================================================================
+# Turning summary parts into text
+# ==========================================================================================================
+def screen_text(parts, run_folder):
     """
-    The plain-language summary of a training run.
+    The summary as it is shown on the screen: info lines, a box table, notes, and where the files are.
 
     Parameters
     ----------
-    system : System
-    horizon_results : list of dict
-        From test_horizons().
-    record : dict
-        From train_tether().
-    number_of_parameters : int
-    device_text : str
-        For example "processor".
-    quick : bool
+    parts : dict
+        "title" (str), "info" (list of str), "headers" (list of str), "rows" (list of lists of str),
+        "left_aligned" (list of int), "notes" (list of str)
+    run_folder : Path
 
     Returns
     -------
-    str   (several lines of text)
+    str
     """
-    training_settings = system.settings["training"]
-    horizon_final = int(training_settings["horizon_final"])
-
     lines = []
-
-    # Part 1: title
-    if quick:
-        lines.append(f"RESULT — {system.name}   (QUICK MODE: code check only — do not read the numbers)")
-    else:
-        lines.append(f"RESULT — {system.name}   (seed {training_settings['seed']}, {device_text})")
+    lines.append("")
+    lines.append("  " + parts["title"])
+    for info_line in parts["info"]:
+        lines.append("  " + info_line)
     lines.append("")
 
-    # Part 2: the model and the training
-    lines.append(f"Tether model: {number_of_parameters:,} parameters")
-    lines.append(f"Progressive Horizon Training: chain length {training_settings['horizon_start']} -> "
-                 f"{horizon_final} steps over {training_settings['horizon_growth_epochs']} epochs, "
-                 f"{len(record['rows'])} epochs in total, {record['minutes']:.1f} minutes")
-    lines.append(f"Best epoch (lowest validation loss): {record['best_epoch']}")
-    if record["diverged"]:
-        lines.append("WARNING: training blew up and stopped early.")
-    lines.append("")
+    for table_line in draw_table(parts["headers"], parts["rows"], parts["left_aligned"]):
+        lines.append("  " + table_line)
 
-    # Part 3: the horizon table
-    lines.append("Chained prediction on the test data (physical units, smaller is better):")
+    for note in parts["notes"]:
+        lines.append("  " + note)
     lines.append("")
-    lines.append(f"  {'Horizon':>8s}  {'Chained error':>14s}  {'Error at step 1':>16s}  "
-                 f"{'Error at last step':>19s}  {'Windows':>8s}  Note")
-    for result in horizon_results:
-        if result["horizon"] > horizon_final:
-            note = "longer than training"
-        elif result["horizon"] == horizon_final:
-            note = "same as training"
-        else:
-            note = ""
-        if result["ran_away"]:
-            note = note + "  RAN AWAY in " + str(result["windows_hit_clamp"]) + " windows"
-        lines.append(f"  {result['horizon']:>8d}  {format_number(result['chained_error']):>14s}  "
-                     f"{format_number(result['one_step_error']):>16s}  "
-                     f"{format_number(result['final_step_error']):>19s}  {result['windows']:>8d}  {note}")
-    lines.append("")
-    lines.append("  Chained error = root-mean-square error averaged over every predicted step.")
+    lines.append(f"  Saved in: {short_path(run_folder)}")
     lines.append("")
 
     return "\n".join(lines)
 
 
-def make_prediction_summary(system, horizon_results, number_of_parameters, model_path, device_text, quick):
+def markdown_text(parts):
     """
-    The plain-language summary of a prediction-only run (--task predict: no training).
+    The summary as Markdown, for summary.md.
+
+    Parameters
+    ----------
+    parts : dict   (see screen_text)
+
+    Returns
+    -------
+    str
+    """
+    lines = []
+    lines.append("## " + parts["title"])
+    lines.append("")
+    for info_line in parts["info"]:
+        lines.append("- " + info_line)
+    lines.append("")
+
+    # Step 1: the header row and the line under it (":" on the right side = right-aligned column)
+    header_cells = []
+    divider_cells = []
+    for column in range(len(parts["headers"])):
+        header_cells.append(parts["headers"][column])
+        if column in parts["left_aligned"]:
+            divider_cells.append("---")
+        else:
+            divider_cells.append("---:")
+    lines.append("| " + " | ".join(header_cells) + " |")
+    lines.append("| " + " | ".join(divider_cells) + " |")
+
+    # Step 2: the rows
+    for row in parts["rows"]:
+        lines.append("| " + " | ".join(row) + " |")
+    lines.append("")
+
+    for note in parts["notes"]:
+        lines.append(note)
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def show_summary(parts, run_folder, log):
+    """
+    Show the summary on the screen, save it in the log file, and write summary.md.
+
+    Parameters
+    ----------
+    parts : dict
+    run_folder : Path
+    log : ConsoleLog
+    """
+    log.say(screen_text(parts, run_folder))
+    save_summary(markdown_text(parts), run_folder / "summary.md")
+
+
+# ==========================================================================================================
+# The horizon table (used after training and by --task predict)
+# ==========================================================================================================
+def horizon_table(horizon_results, horizon_final):
+    """
+    Headers and rows of the horizon table.
+
+    Parameters
+    ----------
+    horizon_results : list of dict
+        From test_horizons().
+    horizon_final : int
+        The longest chain used in training.
+
+    Returns
+    -------
+    headers : list of str
+    rows : list of lists of str
+    """
+    headers = ["Steps ahead", "Chained error", "Error at step 1", "Error at last step", "Note"]
+
+    rows = []
+    for result in horizon_results:
+        # the note column
+        if result["horizon"] > horizon_final:
+            note = "beyond training"
+        elif result["horizon"] == horizon_final:
+            note = "trained horizon"
+        else:
+            note = ""
+        if result["ran_away"]:
+            note = note + f" (ran away in {result['windows_hit_clamp']} windows)"
+
+        row = []
+        row.append(str(result["horizon"]))
+        row.append(format_number(result["chained_error"]))
+        row.append(format_number(result["one_step_error"]))
+        row.append(format_number(result["final_step_error"]))
+        row.append(note.strip())
+        rows.append(row)
+
+    return headers, rows
+
+
+def horizon_notes(horizon_results):
+    """The notes printed under the horizon table."""
+    number_of_windows = horizon_results[0]["windows"]
+    notes = []
+    notes.append(f"Root-mean-square error in physical units, on test data never used in training "
+                 f"(about {number_of_windows:,} windows per row).")
+    notes.append("Chained error = averaged over every predicted step.")
+    return notes
+
+
+def training_summary_parts(system, horizon_results, record, number_of_parameters, device_text, quick):
+    """
+    What to say after a training run.
+
+    Parameters
+    ----------
+    system : System
+    horizon_results : list of dict
+    record : dict
+        From train_tether().
+    number_of_parameters : int
+    device_text : str
+    quick : bool
+
+    Returns
+    -------
+    dict   (see screen_text)
+    """
+    training_settings = system.settings["training"]
+    horizon_final = int(training_settings["horizon_final"])
+
+    # Part 1: title and info lines
+    title = f"Tether on {system.name}  ·  seed {training_settings['seed']}  ·  {device_text}"
+    if quick:
+        title = title + "  ·  QUICK MODE (code check only, do not read the numbers)"
+
+    info = []
+    info.append(f"{number_of_parameters:,} parameters  ·  chains grew {training_settings['horizon_start']} → "
+                f"{horizon_final} steps  ·  best epoch {record['best_epoch']} of {len(record['rows'])}  ·  "
+                f"{record['minutes']:.1f} min")
+    if record["diverged"]:
+        info.append("WARNING: training blew up and stopped early")
+
+    # Part 2: the table and the notes
+    headers, rows = horizon_table(horizon_results, horizon_final)
+    notes = horizon_notes(horizon_results)
+
+    parts = {}
+    parts["title"] = title
+    parts["info"] = info
+    parts["headers"] = headers
+    parts["rows"] = rows
+    parts["left_aligned"] = [4]
+    parts["notes"] = notes
+    return parts
+
+
+def prediction_summary_parts(system, horizon_results, number_of_parameters, model_path, device_text, quick):
+    """
+    What to say after a prediction-only run (--task predict: no training).
 
     Parameters
     ----------
     system : System
         With the settings saved with the model (and the current prediction block).
     horizon_results : list of dict
-        From test_horizons().
     number_of_parameters : int
-    model_path : str
-        The model.pt that was tested.
+    model_path : Path
     device_text : str
     quick : bool
 
     Returns
     -------
-    str
+    dict   (see screen_text)
     """
     training_settings = system.settings["training"]
     horizon_final = int(training_settings["horizon_final"])
 
-    lines = []
-
-    # Part 1: title
+    title = f"Tether prediction test on {system.name}  ·  no training  ·  {device_text}"
     if quick:
-        lines.append(f"PREDICTION TEST — {system.name}   (QUICK MODE: code check only — do not read the numbers)")
-    else:
-        lines.append(f"PREDICTION TEST — {system.name}   (no training; {device_text})")
-    lines.append("")
+        title = title + "  ·  QUICK MODE (code check only, do not read the numbers)"
 
-    # Part 2: which model
-    lines.append(f"Tether model: {model_path}")
-    lines.append(f"  {number_of_parameters:,} parameters, trained with chains up to {horizon_final} steps "
-                 f"(seed {training_settings['seed']})")
-    lines.append("")
+    info = []
+    info.append(f"Model: {short_path(model_path)}")
+    info.append(f"{number_of_parameters:,} parameters  ·  trained with chains up to {horizon_final} steps  ·  "
+                f"seed {training_settings['seed']}")
 
-    # Part 3: the horizon table (the same table as after training)
-    lines.append("Chained prediction on the test data (physical units, smaller is better):")
-    lines.append("")
-    lines.append(f"  {'Horizon':>8s}  {'Chained error':>14s}  {'Error at step 1':>16s}  "
-                 f"{'Error at last step':>19s}  {'Windows':>8s}  Note")
-    for result in horizon_results:
-        if result["horizon"] > horizon_final:
-            note = "longer than training"
-        elif result["horizon"] == horizon_final:
-            note = "same as training"
-        else:
-            note = ""
-        if result["ran_away"]:
-            note = note + "  RAN AWAY in " + str(result["windows_hit_clamp"]) + " windows"
-        lines.append(f"  {result['horizon']:>8d}  {format_number(result['chained_error']):>14s}  "
-                     f"{format_number(result['one_step_error']):>16s}  "
-                     f"{format_number(result['final_step_error']):>19s}  {result['windows']:>8d}  {note}")
-    lines.append("")
-    lines.append("  Chained error = root-mean-square error averaged over every predicted step.")
-    lines.append("")
+    headers, rows = horizon_table(horizon_results, horizon_final)
+    notes = horizon_notes(horizon_results)
 
-    return "\n".join(lines)
-
-
-def save_summary(text, path):
-    """
-    Save the summary text as summary.md.
-
-    Parameters
-    ----------
-    text : str
-    path : Path
-    """
-    with open(path, "w") as file:
-        file.write(text + "\n")
+    parts = {}
+    parts["title"] = title
+    parts["info"] = info
+    parts["headers"] = headers
+    parts["rows"] = rows
+    parts["left_aligned"] = [4]
+    parts["notes"] = notes
+    return parts

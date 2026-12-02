@@ -467,7 +467,8 @@ def train_tether(system, dataset, device, log, quick=False):
             torch.nn.utils.clip_grad_norm_(model.parameters(), gradient_clip)
             optimiser.step()
 
-            loss_sum = loss_sum + float(loss)
+            # .detach().item() reads the plain number without its gradient history (no warning)
+            loss_sum = loss_sum + loss.detach().item()
 
         # 4d: end of the epoch: lower the learning rate
         schedule.step()
