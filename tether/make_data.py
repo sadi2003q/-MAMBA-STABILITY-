@@ -23,6 +23,8 @@ each input first, then the starting state; training, then validation, then test)
 data is identical to the data behind the earlier results.
 """
 
+import copy
+
 import numpy as np
 import torch
 
@@ -520,3 +522,102 @@ def build_dataset(system, quick=False, show_progress=False):
     dataset["increment_spread"] = increment_spread
 
     return dataset
+
+
+# ==========================================================================================================
+# 6. A brand-new test trajectory (for --task predict)
+# ==========================================================================================================
+def make_new_test_trajectory(system, new_test_settings):
+    """
+    Make ONE brand-new test trajectory that the model has never seen, with its own seed.
+
+    Optionally with WIDER (or narrower) ranges than in training, to see how far Tether stretches beyond
+    what it learned. The training settings themselves are never changed.
+
+    Parameters
+    ----------
+    system : System
+        With the settings the model was trained with.
+    new_test_settings : dict
+        The prediction.new_test_data block of config.yaml:
+            seed             (required) the random seed for this trajectory
+            steps            (optional) its length; default = data.test_steps
+            start_range      (optional) new start ranges, one per state; default = the training ranges
+            input_amplitude  (optional) new input amplitudes, one per input; default = the training ones
+
+    Returns
+    -------
+    states : NumPy array [steps + 1, number_of_states]
+    inputs : NumPy array [steps, number_of_inputs]
+
+    Example
+    -------
+        states, inputs = make_new_test_trajectory(system, {"seed": 777})
+    """
+    # Step 1: a COPY of the system whose data settings we may change (the original stays untouched)
+    test_system = copy.copy(system)
+    test_system.settings = copy.deepcopy(system.settings)
+    data_settings = test_system.settings["data"]
+
+    # Step 2: the optional new ranges
+    if new_test_settings.get("start_range") is not None:
+        data_settings["start_range"] = new_test_settings["start_range"]
+    if new_test_settings.get("input_amplitude") is not None:
+        data_settings["input_amplitude"] = new_test_settings["input_amplitude"]
+
+    # Step 3: the length
+    if new_test_settings.get("steps") is not None:
+        number_of_steps = int(new_test_settings["steps"])
+    else:
+        number_of_steps = int(data_settings["test_steps"])
+
+    # Step 4: a separate random generator with the new seed -> a trajectory never seen before
+    rng = np.random.default_rng(int(new_test_settings["seed"]))
+    states, inputs = make_one_trajectory(test_system, number_of_steps, rng)
+
+    return states, inputs
+
+
+def describe_test_data(system, new_test_settings):
+    """
+    One line of text that says which test data was used (for the summary).
+
+    Parameters
+    ----------
+    system : System
+        With the settings the model was trained with.
+    new_test_settings : dict or None
+        The prediction.new_test_data block, or None for the usual test trajectory.
+
+    Returns
+    -------
+    str
+
+    Example
+    -------
+        "Test data: NEW trajectory, seed 777, start range position [-3.5, 3.5], velocity [-2.0, 2.0]"
+    """
+    data_settings = system.settings["data"]
+
+    # Step 1: the usual test trajectory
+    if new_test_settings is None:
+        return f"Test data: the usual test trajectory (data seed {data_settings['data_seed']})"
+
+    # Step 2: a new trajectory: its seed, and its ranges if they differ from training
+    pieces = [f"Test data: NEW trajectory, seed {new_test_settings['seed']}"]
+
+    new_starts = new_test_settings.get("start_range")
+    if new_starts is not None and new_starts != data_settings["start_range"]:
+        start_texts = []
+        for name in system.state_names:
+            start_texts.append(f"{name} {list(new_starts[name])}")
+        pieces.append("start range " + ", ".join(start_texts) + " (training: different)")
+
+    new_amplitudes = new_test_settings.get("input_amplitude")
+    if new_amplitudes is not None and new_amplitudes != data_settings["input_amplitude"]:
+        amplitude_texts = []
+        for name in system.input_names:
+            amplitude_texts.append(f"{name} ±{new_amplitudes[name]}")
+        pieces.append("input amplitude " + ", ".join(amplitude_texts) + " (training: different)")
+
+    return ", ".join(pieces)

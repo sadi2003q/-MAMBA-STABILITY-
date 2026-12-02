@@ -20,7 +20,7 @@ import yaml
 
 from tether.console import ConsoleLog, short_path
 from tether.load_equation import load_system
-from tether.make_data import build_dataset
+from tether.make_data import build_dataset, describe_test_data, make_new_test_trajectory
 from tether.model import count_parameters, load_model, save_model
 from tether.predict import example_prediction, test_horizons
 from tether.report import (prediction_summary_parts, save_json, save_training_log, show_summary,
@@ -339,9 +339,24 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     log.detail(f"Horizons to test: {current_prediction_settings['horizons_to_test']}")
 
     # ------------------------------------------------------------------
-    # Step 5: rebuild the test trajectory (the same data seed -> the same test data)
+    # Step 5: rebuild the data (the same data seed -> the same test trajectory as after training)
     # ------------------------------------------------------------------
     dataset = build_dataset(system, quick=quick, show_progress=True)
+
+    # Step 5b: if asked, swap in a BRAND-NEW test trajectory (prediction.new_test_data in config.yaml).
+    # The normalisation numbers stay the training ones, so the test is fair.
+    new_test_settings = current_prediction_settings.get("new_test_data")
+    use_new_test_data = False
+    if new_test_settings is not None:
+        use_new_test_data = bool(new_test_settings.get("use", False))
+
+    if use_new_test_data:
+        new_states, new_inputs = make_new_test_trajectory(system, new_test_settings)
+        dataset["trajectories"]["test"] = (new_states, new_inputs)
+        test_data_text = describe_test_data(system, new_test_settings)
+    else:
+        test_data_text = describe_test_data(system, None)
+    log.detail(test_data_text)
 
     # ------------------------------------------------------------------
     # Step 6: the prediction test at every horizon
@@ -357,6 +372,7 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     metrics["device"] = describe_device(device)
     metrics["model"] = str(model_path)
     metrics["parameters"] = count_parameters(model)
+    metrics["test_data"] = test_data_text
     metrics["horizons"] = horizon_results
     save_json(metrics, run_folder / "metrics.json")
 
@@ -381,7 +397,7 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     # Step 9: the summary (screen + log.txt + summary.md) and finish
     # ------------------------------------------------------------------
     parts = prediction_summary_parts(system, horizon_results, count_parameters(model), model_path,
-                                     describe_device(device), quick)
+                                     describe_device(device), quick, test_data_text)
     show_summary(parts, run_folder, log)
     log.close()
 

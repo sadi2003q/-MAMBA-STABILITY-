@@ -276,7 +276,8 @@ def training_summary_parts(system, horizon_results, record, number_of_parameters
     return parts
 
 
-def prediction_summary_parts(system, horizon_results, number_of_parameters, model_path, device_text, quick):
+def prediction_summary_parts(system, horizon_results, number_of_parameters, model_path, device_text, quick,
+                             test_data_text):
     """
     What to say after a prediction-only run (--task predict: no training).
 
@@ -289,6 +290,8 @@ def prediction_summary_parts(system, horizon_results, number_of_parameters, mode
     model_path : Path
     device_text : str
     quick : bool
+    test_data_text : str
+        Which test data was used (from describe_test_data()).
 
     Returns
     -------
@@ -305,6 +308,7 @@ def prediction_summary_parts(system, horizon_results, number_of_parameters, mode
     info.append(f"Model: {short_path(model_path)}")
     info.append(f"{number_of_parameters:,} parameters  ·  trained with chains up to {horizon_final} steps  ·  "
                 f"seed {training_settings['seed']}")
+    info.append(test_data_text)
 
     headers, rows = horizon_table(horizon_results, horizon_final)
     notes = horizon_notes(horizon_results)

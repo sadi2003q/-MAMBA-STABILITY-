@@ -298,6 +298,18 @@ def check_config(settings, state_names, input_names):
     if not isinstance(horizons_to_test, list) or len(horizons_to_test) == 0:
         stop(f"In {file_name}, prediction.horizons_to_test must be a list, for example [10, 20, 50, 100].")
 
+    # Step 5: the optional brand-new test data (only checked when it is switched on)
+    new_test = settings["prediction"].get("new_test_data")
+    if new_test is not None and bool(new_test.get("use", False)):
+        if new_test.get("seed") is None:
+            stop(f"In {file_name}, prediction.new_test_data needs a seed, for example  seed: 777")
+        if new_test.get("start_range") is not None:
+            check_every_name_present(state_names, new_test["start_range"],
+                                     "prediction.new_test_data.start_range", file_name)
+        if new_test.get("input_amplitude") is not None:
+            check_every_name_present(input_names, new_test["input_amplitude"],
+                                     "prediction.new_test_data.input_amplitude", file_name)
+
 
 def check_control_file(control_settings, state_names, input_names):
     """

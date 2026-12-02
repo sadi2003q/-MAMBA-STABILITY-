@@ -74,6 +74,20 @@ prediction:
   horizons_to_test: [10, 20, 50, 100]   # 100 is longer than training: one model, any horizon
   max_test_windows: 2000
 
+  # A BRAND-NEW test trajectory, made at test time (used by --task predict only; training always uses the
+  # usual test trajectory, so the reproduced numbers do not change).
+  new_test_data:
+    use: false                   # true = test on a new trajectory instead of the usual one
+    seed: 777                    # any number different from data_seed; try 777, 778, 779 ... for several
+    steps: 10000                 # length of the new trajectory
+    # The two blocks below are OPTIONAL. Leave them as they are to test inside the training ranges.
+    # Make them wider (for example position [-3.5, 3.5]) to test OUTSIDE what Tether was trained on.
+    start_range:
+      position: [-2.5, 2.5]
+      velocity: [-2.0, 2.0]
+    input_amplitude:
+      push: 15.0
+
 # ---------------------------------------------------------------------------------------------------------
 # Device: cpu (processor) to compare with the earlier results; cuda for an NVIDIA graphics card
 # (can be changed from the command line with --device)

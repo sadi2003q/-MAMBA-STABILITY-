@@ -128,6 +128,22 @@ Testing at a horizon longer than `horizon_final` shows whether one trained model
 it was trained for. To test new horizons without training again, change `horizons_to_test` and run
 `--task predict`.
 
+## Testing on brand-new data
+
+The usual test trajectory is never used in training, but it is the same one in every run (it comes from
+`data_seed`). For a completely fresh check, set in `config.yaml`:
+
+```yaml
+prediction:
+  new_test_data:
+    use: true
+    seed: 777          # try several seeds: 777, 778, 779 ...
+```
+
+and run `--task predict`. Tether is then tested on a new trajectory (new random starts, new control signal),
+made at test time. Widen `start_range` or `input_amplitude` in the same block to test **outside** the ranges
+Tether was trained on. The summary always says which test data was used.
+
 ---
 
 ## Expected Van der Pol results (seed 0, processor)
