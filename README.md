@@ -1,0 +1,140 @@
+# Tether — chained prediction for controlled dynamical systems
+
+**Tether** is a small learned predictor for controlled dynamical systems. It predicts many steps ahead by
+feeding its own predictions back in ("chained prediction"), and it is trained with
+**Progressive Horizon Training**: short chains first, then longer ones.
+
+You write **two files** for your system: the equation and the knobs. The library does the rest:
+
+1. makes all training data from your equation,
+2. trains Tether,
+3. tests chained prediction at several horizons (for example 10, 20, 50 and 100 steps),
+4. draws the true system next to Tether's prediction,
+5. optionally runs **model predictive control** with Tether, with offset-free correction, and compares it
+   with control that uses the true equation.
+
+---
+
+## Quick start
+
+### On Kaggle
+
+```
+git clone -b tether-library https://github.com/sadi2003q/-MAMBA-STABILITY-.git /kaggle/working/-MAMBA-STABILITY-
+```
+
+```
+python /kaggle/working/-MAMBA-STABILITY-/run.py \
+    --system van_der_pol \
+    --task train
+```
+
+```
+python /kaggle/working/-MAMBA-STABILITY-/run.py \
+    --system van_der_pol \
+    --task control
+```
+
+Every library needed is already installed on Kaggle.
+
+### On your own machine
+
+```
+conda env create -f environment.yml
+conda activate tether
+python run.py --system van_der_pol --task train
+python run.py --system van_der_pol --task control
+```
+
+### Code check first (one or two minutes)
+
+Add `--quick yes` to either command. It runs a very small version only to check that everything works;
+never read its numbers.
+
+---
+
+## Folder layout
+
+```
+├── run.py                        STARTING FILE (train or control)
+├── environment.yml               libraries (conda)
+│
+├── tether/                       THE LIBRARY
+│   ├── load_equation.py          reads equation.py + config.yaml + control.yaml and checks them
+│   ├── make_data.py              simulates the training data from the equation
+│   ├── model.py                  the Tether predictor
+│   ├── training.py               Progressive Horizon Training
+│   ├── predict.py                chained prediction for any number of steps, horizon test
+│   ├── report.py                 numbers, summary, training log
+│   ├── visualize.py              pictures: true system vs Tether
+│   ├── pipeline.py               the whole training task: train_system()
+│   ├── maths.py                  sin, cos, exp, sqrt ... for your equation file
+│   ├── console.py                screen messages and the log file
+│   └── control/                  MODEL PREDICTIVE CONTROL
+│       ├── predictors.py         true-equation predictor and Tether predictor
+│       ├── controller.py         the planner (cost, solver, offset-free correction)
+│       ├── closed_loop.py        runs a controller on the real system, step by step
+│       ├── control_report.py     medians, pass rules, summary
+│       ├── control_visualize.py  pictures
+│       └── control_pipeline.py   the whole control task: control_system()
+│
+├── equations/                    ONE FOLDER PER SYSTEM
+│   └── van_der_pol/
+│       ├── equation.py           the physics
+│       ├── config.yaml           knobs: data, model, training, horizons
+│       └── control.yaml          knobs: model predictive control
+│
+└── results/                      ONE FOLDER PER SYSTEM, ONE FOLDER PER RUN
+    └── van_der_pol/
+        ├── training/<date_time>/ model.pt, metrics.json, summary.md, train_log.csv, log.txt,
+        │                         config_used.yaml, plots/
+        └── control/<date_time>/  results.csv, metrics.json, summary.md, log.txt, control_used.yaml, plots/
+```
+
+---
+
+## Adding a new system
+
+1. Copy `equations/van_der_pol/` to `equations/<your_system>/`.
+2. In `equation.py`: change `state_names`, `input_names`, the fixed numbers and the `equation` function.
+   Use only `+ - * / **`; for `sin`, `cos`, `exp`, `sqrt`, `tanh` use `from tether import maths`.
+3. In `config.yaml`: change `time_step`, `start_range`, `input_centre`, `input_amplitude`
+   (one entry per state or input name).
+4. In `control.yaml` (only for control): change the goal, the weights and the input limits.
+5. Run `python run.py --system <your_system> --task train --quick yes` to check, then without `--quick`.
+
+If a file is wrong, the library stops **before** any slow work and says what to fix.
+
+---
+
+## The horizon knobs (config.yaml)
+
+| Knob | Meaning |
+|---|---|
+| `training.horizon_start` | chain length in the first epoch (5) |
+| `training.horizon_final` | longest chain used in training (50) |
+| `training.horizon_growth_epochs` | epochs to grow from start to final (25) |
+| `prediction.horizons_to_test` | horizons reported in the results ([10, 20, 50, 100]) |
+
+Testing at a horizon longer than `horizon_final` shows whether one trained model works further ahead than
+it was trained for.
+
+---
+
+## Expected Van der Pol results (seed 0, processor)
+
+These settings reproduce the earlier experiments:
+
+| Test | Earlier result |
+|---|---|
+| Chained error at 50 steps (`--task train`) | 0.0476 (3,286 parameters) — reproduced if within 0.043–0.052 |
+| Model predictive control (`--task control`) | 100 of 100 at rest, tracking error +3% against the true equation, about 82 ms planning per step |
+
+Planning time depends on the machine; the earlier number was measured on the home Ubuntu processor.
+
+---
+
+## Earlier research code
+
+The full history of the experiments (certificate ablations, Chain-Mamba, baselines, the arXiv seed-0 runs)
+stays on the `main` branch.

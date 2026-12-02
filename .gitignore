@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+.idea/
+.ipynb_checkpoints/
+# quick (code-check) runs are never kept
+results/**/*_quick/

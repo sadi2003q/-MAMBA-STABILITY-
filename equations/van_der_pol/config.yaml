@@ -1,0 +1,81 @@
+# Van der Pol oscillator — every knob for making data, the model, training and testing.
+# The values reproduce the earlier memory-removed result (50-step chained error 0.0476, seed 0, processor).
+# Data settings follow Cevaal, de Jong and Lazar (2026): time step 0.1, multisine input with amplitude 15,
+# 40,000 training steps.
+
+# ---------------------------------------------------------------------------------------------------------
+# Data: made automatically from equation.py
+# ---------------------------------------------------------------------------------------------------------
+data:
+  time_step: 0.1                 # seconds between two steps
+
+  start_range:                   # each simulated trajectory starts at a random state inside these ranges
+    position: [-2.5, 2.5]
+    velocity: [-2.0, 2.0]
+
+  input_centre:                  # the control input swings around this value ...
+    push: 0.0
+  input_amplitude:               # ... by at most this much (so push stays between -15 and +15)
+    push: 15.0
+
+  input_signal:                  # a "multisine": many sine waves added together
+    lowest_frequency: 0.0049     # hertz
+    highest_frequency: 4.88      # hertz (the fastest a time step of 0.1 s can show is 5)
+    number_of_waves: 30
+    spacing: linear              # linear = equal gaps between frequencies
+
+  training_steps: 40000          # length of the training trajectory
+  validation_steps: 10000        # used to pick the best epoch
+  test_steps: 10000              # used only for the final test
+  data_seed: 12345               # the data is the same for every training seed
+
+# ---------------------------------------------------------------------------------------------------------
+# Model: Tether (3,286 parameters with these sizes)
+# ---------------------------------------------------------------------------------------------------------
+model:
+  width: 12                      # features between the layers
+  layers: 2                      # gated feed-forward layers
+  hidden_width: 44               # width inside each gated feed-forward layer
+
+# ---------------------------------------------------------------------------------------------------------
+# Training: Progressive Horizon Training
+# ---------------------------------------------------------------------------------------------------------
+training:
+  seed: 0
+
+  # --- the horizon knobs ---
+  horizon_start: 5               # chain length in the first epoch
+  horizon_final: 50              # longest chain (reached at horizon_growth_epochs, kept after that)
+  horizon_growth_epochs: 25      # the chain length grows evenly from horizon_start to horizon_final
+  one_step_loss_weight: 0.5      # extra one-step loss (0 switches it off)
+
+  # --- the usual training knobs ---
+  epochs: 80
+  batch_size: 128
+  learning_rate: 0.002
+  warmup_epochs: 3               # learning rate grows over the first 3 epochs ...
+  final_learning_rate_fraction: 0.01   # ... then follows a cosine curve down to 1% of 0.002
+  weight_decay: 0.00001          # small pull of the weight matrices towards zero
+  gradient_clip: 1.0             # largest allowed gradient size
+
+  # --- windows cut from the trajectories ---
+  context_steps: 10              # the chain starts at step 10 of each window (the steps before it
+                                 # are used only by the one-step loss)
+  window_stride: 5               # gap between two window starts
+
+  # --- safety ---
+  state_clamp: 50.0              # predictions are kept inside +-50 (normalised units)
+  max_bad_batch_fraction: 0.5    # stop if more than half of an epoch's batches give non-finite numbers
+
+# ---------------------------------------------------------------------------------------------------------
+# Prediction test: chained error at every horizon below (on the test trajectory)
+# ---------------------------------------------------------------------------------------------------------
+prediction:
+  horizons_to_test: [10, 20, 50, 100]   # 100 is longer than training: one model, any horizon
+  max_test_windows: 2000
+
+# ---------------------------------------------------------------------------------------------------------
+# Device: cpu (processor) to compare with the earlier results; cuda for an NVIDIA graphics card
+# (can be changed from the command line with --device)
+# ---------------------------------------------------------------------------------------------------------
+device: cpu

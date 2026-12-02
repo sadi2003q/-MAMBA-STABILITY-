@@ -1,0 +1,67 @@
+# Van der Pol oscillator — model predictive control: bring the oscillator to rest at (0, 0).
+# The values reproduce the earlier offset-free result (mpc01c_offset_free: 100 of 100 at rest, tracking error
+# +3% against the true equation, about 82 ms planning per step, seed 0, processor).
+# Settings follow Cevaal, de Jong and Lazar (2026), Van der Pol stabilisation test: planning horizon 10,
+# weight 50 on position, final weight 100, weight 0.5 on the change of the push, 100 starts.
+# Our own choices (to disclose): push limit +-15, 100 steps, rest distance 0.05, the faster solver settings,
+# and offset-free correction (both added after the first results).
+
+# ---------------------------------------------------------------------------------------------------------
+# The task
+# ---------------------------------------------------------------------------------------------------------
+task:
+  goal_state:                    # where we want the oscillator
+    position: 0.0
+    velocity: 0.0
+  scored_state: position         # "tracking error" = sum over time of (position - goal)^2
+
+  number_of_starts: 100
+  start_seed: 2026               # the same starting points for every controller
+  start_range:
+    position: [-2.5, 2.5]
+    velocity: [-2.0, 2.0]
+
+  steps: 100                     # control steps per run (100 x 0.1 s = 10 seconds)
+  rest_distance: 0.05            # "at rest" = distance to the goal below this at the end
+  timing_steps: 30               # one system alone, to measure planning time per step
+
+# ---------------------------------------------------------------------------------------------------------
+# The planner
+# ---------------------------------------------------------------------------------------------------------
+planner:
+  planning_horizon: 10           # how many steps ahead the controller plans
+
+  state_weights:                 # penalty on (state - goal)^2 at planned steps 1 .. 9
+    position: 50.0
+    velocity: 0.0                # Cevaal et al. score position only
+  final_state_weights:           # penalty at the last planned step (10)
+    position: 100.0
+    velocity: 0.0
+  input_change_weights:          # penalty on the change of the input from one step to the next
+    push: 0.5
+  input_limits:                  # allowed range of each input (the training data never went beyond 15)
+    push: [-15.0, 15.0]
+
+  # --- solver (Adam on the planned inputs) ---
+  solver_rounds: 20              # improvement rounds per plan (warm start from the last plan)
+  solver_rounds_first_plan: 50   # the first plan of a run has no warm start, so it gets more rounds
+  solver_step_size: 0.5          # how far one round may move each input
+  threads: 1                     # processor threads (one thread is fastest for this small model)
+
+  # --- offset-free correction ---
+  offset_free: true              # estimate the model's error from what really happened, add it to predictions
+  offset_filter: 0.5             # running average: half old correction, half newest mismatch
+
+# ---------------------------------------------------------------------------------------------------------
+# Pass rules for the Tether controller (fixed BEFORE running)
+# ---------------------------------------------------------------------------------------------------------
+pass_rules:
+  all_reach_rest: true                  # every start must be at rest at the end
+  max_error_above_true_percent: 20      # median tracking error at most 20% above the true-equation controller
+  max_planning_seconds: 0.1             # median planning time below the time step
+
+# ---------------------------------------------------------------------------------------------------------
+# Check Tether's predictions on test data before control starts
+# ---------------------------------------------------------------------------------------------------------
+predictor_check:
+  windows: 200
