@@ -1,0 +1,293 @@
+
+================================================================================
+Started 2026-11-22 18:26:34
+================================================================================
+SPACE PILOT — space01_quantum_hardware   (seed 0; one seed shows direction only)
+Device: processor
+Resolved configuration: {'model': {'name': 'chain_mamba', 'd_model': 24, 'd_state': 8, 'd_conv': 4, 'n_layers': 2, 'expand': 1, 'dt_rank': 2, 'dt_min': 0.06, 'dt_max': 0.5, 'delta_floor': 0.05, 'a_min': 1.0, 'ffn_hidden': 40, 'bias': True, 'final_norm': False, 'use_parallel_scan': True, 'mixer': True}, 'readout': {'linear_skip': True, 'increment_normalisation': True}, 'name': 'space01_quantum_hardware', 'question': "When the quantum part of the spacecraft's predictor has realistic hardware defects, does the spacecraft lose accuracy or control, and do practising with noise plus a running correction bring it back to the level of the classical predictor on perfect hardware?\n", 'hypothesis': '(1) The problem is real: the quantum controller without fixes loses control or clearly loses accuracy (more than 20% higher tracking cost, or 10 points fewer spacecraft at rest) in at least one hardware-defect condition. (2) With both fixes it stays within 10% of the classical reference with the running correction, never loses control, and has at most 5 points fewer spacecraft at rest, in every condition.\n', 'math_signal': {'signal': 'POSITIVE that instability is possible; POSITIVE that the correction removes steady offsets; NEGATIVE that the correction alone prevents instability; INCONCLUSIVE overall\n', 'what_was_checked': '(1) Single-axis, small-angle linearisation (sigma ~ angle / 4, dt = 0.5 s), with the controller approximated by its infinite-horizon linear-quadratic regulator: the closed loop becomes UNSTABLE when the model believes a push turns the spacecraft less than 0.557 times as much as it really does (spectral radius 1). Believing pushes are stronger is safe up to at least 4 times. Script: analysis/s01_gain_margin.py. (2) The 30% inertia shrink alone makes pushes 1.43 times stronger than at the start: a predictor that does not adapt believes 0.70 of the truth (radius 0.561, stable). A further 20% under-estimate from hardware errors (0.70 x 0.80 = 0.56) brings it to the edge (radius 0.989). So instability needs the COMBINATION of mass change and hardware error, unless the memory works out the new inertia. (3) Fixed-point argument (as in mpc01c): a constant model error at rest is cancelled exactly by the running correction, so steady offsets from readout bias and slow drift should vanish. But the correction is ADDITIVE: it cannot fix a wrong belief about how strongly a push acts (a gain error), so on its own it should NOT prevent instability from (2). Practising with noise and the memory are the parts that can.\n', 'prediction': 'quantum_no_fix: at rest in most starts on perfect hardware; offsets under readout bias, drift and sun/shadow switching; possible loss of control under severe gate errors. quantum_offset_free_only: offsets removed, but any loss of control remains. quantum_both_fixes: inside the margin in most conditions; severe gate errors are the most likely failure.\n', 'assumptions': 'linearisation near pointing at the target; the regulator approximates a 10-step predictive controller; single seed shows direction only; every test condition lies inside the noise-aware training ranges (a beyond-range test is still needed for the paper).\n'}, 'system': {'name': 'spacecraft', 'dt': 0.5, 'substeps': 10, 'inertia_nominal': [1.0, 1.5, 0.8], 'u_max': 0.1}, 'data': {'train_trajectories': 600, 'val_trajectories': 100, 'test_trajectories': 100, 'trajectory_steps': 160, 'context_len': 10, 'horizon': 20, 'window_stride': 5, 'start_angle_max': 90.0, 'start_spin_max': 0.05, 'inertia_factor_low': 0.75, 'inertia_factor_high': 1.25, 'inertia_shrink_max': 0.35, 'gain_attitude_low': 0.02, 'gain_attitude_high': 0.3, 'gain_spin_low': 0.1, 'gain_spin_high': 0.8, 'excitation_fraction': 0.6, 'data_seed': 2026}, 'quantum': {'qubits': 6, 'circuit_layers': 3}, 'training': {'epochs': 40, 'batch_size': 128, 'lr': 0.002, 'lr_schedule': 'cosine', 'warmup_epochs': 3, 'lr_final_fraction': 0.01, 'lr_decay_gamma': 0.97, 'weight_decay': 1e-05, 'rollout_curriculum': {'start': 5, 'epochs': 15}, 'teacher_aux_weight': 0.5, 'state_noise_std': 0.0, 'grad_clip': 1.0, 'clamp_state': 50.0}, 'noise_aware_training': {'shots_choices': [None, 1000, 100, 30, 10], 'gate_error_max': 0.15, 'readout_a_max': 0.03, 'readout_b_max': 0.22}, 'controller': {'horizon': 10, 'q_attitude': 50.0, 'q_spin': 5.0, 'p_attitude': 100.0, 'p_spin': 10.0, 'r_input_change': 0.5, 'correction_filter': 0.5}, 'solver': {'iterations': 15, 'first_iterations': 40, 'learning_rate': 0.1}, 'test': {'starts': 32, 'start_seed': 7, 'start_angle_low': 20.0, 'start_angle_high': 60.0, 'start_spin_max': 0.01, 'steps': 60, 'inertia_shrink': 0.3, 'at_rest_angle': 2.0, 'at_rest_spin': 0.005, 'lost_control_spin': 0.5, 'sun_shadow_switch_steps': 20}, 'conditions': ['perfect', 'measurement_100_shots', 'measurement_10_shots', 'gate_errors_moderate', 'gate_errors_severe', 'readout_bias_moderate', 'readout_bias_severe', 'drift_during_run', 'sun_shadow_switching', 'combined_realistic'], 'defect_conditions': ['gate_errors_moderate', 'gate_errors_severe', 'readout_bias_moderate', 'readout_bias_severe', 'drift_during_run', 'sun_shadow_switching', 'combined_realistic'], 'versions': [{'name': 'true_equations_mpc', 'predictor': 'true_equations', 'offset_free': False, 'why': "best possible reference (knows the equations and today's inertia)"}, {'name': 'classical_mpc', 'predictor': 'classical', 'offset_free': False, 'why': 'classical Chain-Mamba, no correction'}, {'name': 'classical_mpc_offset_free', 'predictor': 'classical', 'offset_free': True, 'why': 'the perfect-hardware REFERENCE for the pass rules (same controller structure as both fixes)'}, {'name': 'quantum_no_fix', 'predictor': 'quantum', 'offset_free': False, 'why': 'shows the problem'}, {'name': 'quantum_noise_aware_only', 'predictor': 'quantum_noise_aware', 'offset_free': False, 'why': 'practising with noise alone'}, {'name': 'quantum_offset_free_only', 'predictor': 'quantum', 'offset_free': True, 'why': 'running correction alone'}, {'name': 'quantum_both_fixes', 'predictor': 'quantum_noise_aware', 'offset_free': True, 'why': 'the proposal'}], 'decision_rule': {'reference_version': 'classical_mpc_offset_free', 'problem_real': {'cost_rise_percent': 20, 'at_rest_drop_points': 10, 'more_lost_control_than_on_perfect_hardware': True}, 'fix_works': {'cost_above_reference_percent': 10, 'at_rest_below_reference_points': 5, 'lost_control_allowed': 0}, 'measurement_noise_negligible_percent': 5}, 'quick': {'data': {'train_trajectories': 40, 'val_trajectories': 10, 'test_trajectories': 10}, 'training': {'epochs': 2}, 'test': {'starts': 4, 'steps': 8}, 'solver': {'iterations': 3, 'first_iterations': 5}, 'conditions': ['perfect', 'combined_realistic'], 'defect_conditions': ['combined_realistic']}}
+Readout-error formula vs exact calculation: largest difference 1.79e-07
+Training windows: 16,200   (largest spin in data 0.65 rad/s, largest pointing error 118 degrees)
+train classical seed0: 11,610 parameters, 40 epochs, 16200 windows
+[warning] UserWarning (training_space.py, line 123): Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+
+================================================================================
+Started 2026-11-22 18:26:41
+================================================================================
+SPACE PILOT — space01_quantum_hardware   (seed 0; one seed shows direction only)
+Device: processor
+Resolved configuration: {'model': {'name': 'chain_mamba', 'd_model': 24, 'd_state': 8, 'd_conv': 4, 'n_layers': 2, 'expand': 1, 'dt_rank': 2, 'dt_min': 0.06, 'dt_max': 0.5, 'delta_floor': 0.05, 'a_min': 1.0, 'ffn_hidden': 40, 'bias': True, 'final_norm': False, 'use_parallel_scan': True, 'mixer': True}, 'readout': {'linear_skip': True, 'increment_normalisation': True}, 'name': 'space01_quantum_hardware', 'question': "When the quantum part of the spacecraft's predictor has realistic hardware defects, does the spacecraft lose accuracy or control, and do practising with noise plus a running correction bring it back to the level of the classical predictor on perfect hardware?\n", 'hypothesis': '(1) The problem is real: the quantum controller without fixes loses control or clearly loses accuracy (more than 20% higher tracking cost, or 10 points fewer spacecraft at rest) in at least one hardware-defect condition. (2) With both fixes it stays within 10% of the classical reference with the running correction, never loses control, and has at most 5 points fewer spacecraft at rest, in every condition.\n', 'math_signal': {'signal': 'POSITIVE that instability is possible; POSITIVE that the correction removes steady offsets; NEGATIVE that the correction alone prevents instability; INCONCLUSIVE overall\n', 'what_was_checked': '(1) Single-axis, small-angle linearisation (sigma ~ angle / 4, dt = 0.5 s), with the controller approximated by its infinite-horizon linear-quadratic regulator: the closed loop becomes UNSTABLE when the model believes a push turns the spacecraft less than 0.557 times as much as it really does (spectral radius 1). Believing pushes are stronger is safe up to at least 4 times. Script: analysis/s01_gain_margin.py. (2) The 30% inertia shrink alone makes pushes 1.43 times stronger than at the start: a predictor that does not adapt believes 0.70 of the truth (radius 0.561, stable). A further 20% under-estimate from hardware errors (0.70 x 0.80 = 0.56) brings it to the edge (radius 0.989). So instability needs the COMBINATION of mass change and hardware error, unless the memory works out the new inertia. (3) Fixed-point argument (as in mpc01c): a constant model error at rest is cancelled exactly by the running correction, so steady offsets from readout bias and slow drift should vanish. But the correction is ADDITIVE: it cannot fix a wrong belief about how strongly a push acts (a gain error), so on its own it should NOT prevent instability from (2). Practising with noise and the memory are the parts that can.\n', 'prediction': 'quantum_no_fix: at rest in most starts on perfect hardware; offsets under readout bias, drift and sun/shadow switching; possible loss of control under severe gate errors. quantum_offset_free_only: offsets removed, but any loss of control remains. quantum_both_fixes: inside the margin in most conditions; severe gate errors are the most likely failure.\n', 'assumptions': 'linearisation near pointing at the target; the regulator approximates a 10-step predictive controller; single seed shows direction only; every test condition lies inside the noise-aware training ranges (a beyond-range test is still needed for the paper).\n'}, 'system': {'name': 'spacecraft', 'dt': 0.5, 'substeps': 10, 'inertia_nominal': [1.0, 1.5, 0.8], 'u_max': 0.1}, 'data': {'train_trajectories': 600, 'val_trajectories': 100, 'test_trajectories': 100, 'trajectory_steps': 160, 'context_len': 10, 'horizon': 20, 'window_stride': 5, 'start_angle_max': 90.0, 'start_spin_max': 0.05, 'inertia_factor_low': 0.75, 'inertia_factor_high': 1.25, 'inertia_shrink_max': 0.35, 'gain_attitude_low': 0.02, 'gain_attitude_high': 0.3, 'gain_spin_low': 0.1, 'gain_spin_high': 0.8, 'excitation_fraction': 0.6, 'data_seed': 2026}, 'quantum': {'qubits': 6, 'circuit_layers': 3}, 'training': {'epochs': 40, 'batch_size': 128, 'lr': 0.002, 'lr_schedule': 'cosine', 'warmup_epochs': 3, 'lr_final_fraction': 0.01, 'lr_decay_gamma': 0.97, 'weight_decay': 1e-05, 'rollout_curriculum': {'start': 5, 'epochs': 15}, 'teacher_aux_weight': 0.5, 'state_noise_std': 0.0, 'grad_clip': 1.0, 'clamp_state': 50.0}, 'noise_aware_training': {'shots_choices': [None, 1000, 100, 30, 10], 'gate_error_max': 0.15, 'readout_a_max': 0.03, 'readout_b_max': 0.22}, 'controller': {'horizon': 10, 'q_attitude': 50.0, 'q_spin': 5.0, 'p_attitude': 100.0, 'p_spin': 10.0, 'r_input_change': 0.5, 'correction_filter': 0.5}, 'solver': {'iterations': 15, 'first_iterations': 40, 'learning_rate': 0.1}, 'test': {'starts': 32, 'start_seed': 7, 'start_angle_low': 20.0, 'start_angle_high': 60.0, 'start_spin_max': 0.01, 'steps': 60, 'inertia_shrink': 0.3, 'at_rest_angle': 2.0, 'at_rest_spin': 0.005, 'lost_control_spin': 0.5, 'sun_shadow_switch_steps': 20}, 'conditions': ['perfect', 'measurement_100_shots', 'measurement_10_shots', 'gate_errors_moderate', 'gate_errors_severe', 'readout_bias_moderate', 'readout_bias_severe', 'drift_during_run', 'sun_shadow_switching', 'combined_realistic'], 'defect_conditions': ['gate_errors_moderate', 'gate_errors_severe', 'readout_bias_moderate', 'readout_bias_severe', 'drift_during_run', 'sun_shadow_switching', 'combined_realistic'], 'versions': [{'name': 'true_equations_mpc', 'predictor': 'true_equations', 'offset_free': False, 'why': "best possible reference (knows the equations and today's inertia)"}, {'name': 'classical_mpc', 'predictor': 'classical', 'offset_free': False, 'why': 'classical Chain-Mamba, no correction'}, {'name': 'classical_mpc_offset_free', 'predictor': 'classical', 'offset_free': True, 'why': 'the perfect-hardware REFERENCE for the pass rules (same controller structure as both fixes)'}, {'name': 'quantum_no_fix', 'predictor': 'quantum', 'offset_free': False, 'why': 'shows the problem'}, {'name': 'quantum_noise_aware_only', 'predictor': 'quantum_noise_aware', 'offset_free': False, 'why': 'practising with noise alone'}, {'name': 'quantum_offset_free_only', 'predictor': 'quantum', 'offset_free': True, 'why': 'running correction alone'}, {'name': 'quantum_both_fixes', 'predictor': 'quantum_noise_aware', 'offset_free': True, 'why': 'the proposal'}], 'decision_rule': {'reference_version': 'classical_mpc_offset_free', 'problem_real': {'cost_rise_percent': 20, 'at_rest_drop_points': 10, 'more_lost_control_than_on_perfect_hardware': True}, 'fix_works': {'cost_above_reference_percent': 10, 'at_rest_below_reference_points': 5, 'lost_control_allowed': 0}, 'measurement_noise_negligible_percent': 5}, 'quick': {'data': {'train_trajectories': 40, 'val_trajectories': 10, 'test_trajectories': 10}, 'training': {'epochs': 2}, 'test': {'starts': 4, 'steps': 8}, 'solver': {'iterations': 3, 'first_iterations': 5}, 'conditions': ['perfect', 'combined_realistic'], 'defect_conditions': ['combined_realistic']}}
+Readout-error formula vs exact calculation: largest difference 1.79e-07
+Training windows: 16,200   (largest spin in data 0.65 rad/s, largest pointing error 118 degrees)
+train classical seed0: 11,610 parameters, 40 epochs, 16200 windows
+[warning] UserWarning (training_space.py, line 123): Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+train classical seed0 epoch 1: train 0.23512 validation 0.35075 chain length 5 skipped 0
+train classical seed0 epoch 2: train 0.04184 validation 0.10387 chain length 6 skipped 0
+train classical seed0 epoch 3: train 0.02498 validation 0.08434 chain length 7 skipped 0
+train classical seed0 epoch 4: train 0.02635 validation 0.08531 chain length 8 skipped 0
+train classical seed0 epoch 5: train 0.02808 validation 0.07812 chain length 9 skipped 0
+train classical seed0 epoch 6: train 0.03166 validation 0.09372 chain length 10 skipped 0
+train classical seed0 epoch 7: train 0.03531 validation 0.07981 chain length 11 skipped 0
+train classical seed0 epoch 8: train 0.03823 validation 0.07839 chain length 12 skipped 0
+train classical seed0 epoch 9: train 0.04236 validation 0.07578 chain length 13 skipped 0
+train classical seed0 epoch 10: train 0.04549 validation 0.06747 chain length 14 skipped 0
+train classical seed0 epoch 11: train 0.04943 validation 0.06609 chain length 15 skipped 0
+train classical seed0 epoch 12: train 0.05276 validation 0.06443 chain length 16 skipped 0
+train classical seed0 epoch 13: train 0.05580 validation 0.07139 chain length 17 skipped 0
+train classical seed0 epoch 14: train 0.05838 validation 0.06858 chain length 18 skipped 0
+train classical seed0 epoch 15: train 0.06110 validation 0.06478 chain length 19 skipped 0
+train classical seed0 epoch 16: train 0.06380 validation 0.06414 chain length 20 skipped 0
+train classical seed0 epoch 17: train 0.06210 validation 0.06174 chain length 20 skipped 0
+train classical seed0 epoch 18: train 0.06041 validation 0.05978 chain length 20 skipped 0
+train classical seed0 epoch 19: train 0.05976 validation 0.06137 chain length 20 skipped 0
+train classical seed0 epoch 20: train 0.05899 validation 0.06064 chain length 20 skipped 0
+train classical seed0 epoch 21: train 0.05799 validation 0.06084 chain length 20 skipped 0
+train classical seed0 epoch 22: train 0.05726 validation 0.06249 chain length 20 skipped 0
+train classical seed0 epoch 23: train 0.05629 validation 0.06084 chain length 20 skipped 0
+train classical seed0 epoch 24: train 0.05579 validation 0.05930 chain length 20 skipped 0
+train classical seed0 epoch 25: train 0.05493 validation 0.06050 chain length 20 skipped 0
+train classical seed0 epoch 26: train 0.05457 validation 0.05902 chain length 20 skipped 0
+train classical seed0 epoch 27: train 0.05404 validation 0.05939 chain length 20 skipped 0
+train classical seed0 epoch 28: train 0.05351 validation 0.05921 chain length 20 skipped 0
+train classical seed0 epoch 29: train 0.05309 validation 0.05993 chain length 20 skipped 0
+train classical seed0 epoch 30: train 0.05264 validation 0.05947 chain length 20 skipped 0
+train classical seed0 epoch 31: train 0.05197 validation 0.05938 chain length 20 skipped 0
+train classical seed0 epoch 32: train 0.05153 validation 0.05944 chain length 20 skipped 0
+train classical seed0 epoch 33: train 0.05126 validation 0.05890 chain length 20 skipped 0
+train classical seed0 epoch 34: train 0.05092 validation 0.05872 chain length 20 skipped 0
+train classical seed0 epoch 35: train 0.05074 validation 0.05984 chain length 20 skipped 0
+train classical seed0 epoch 36: train 0.05051 validation 0.05933 chain length 20 skipped 0
+train classical seed0 epoch 37: train 0.05034 validation 0.05868 chain length 20 skipped 0
+train classical seed0 epoch 38: train 0.05022 validation 0.05909 chain length 20 skipped 0
+train classical seed0 epoch 39: train 0.05006 validation 0.05908 chain length 20 skipped 0
+train classical seed0 epoch 40: train 0.05007 validation 0.05898 chain length 20 skipped 0
+  train classical seed0: trained, best validation loss 0.05868 (11,610 parameters)
+train quantum seed0: 11,598 parameters, 40 epochs, 16200 windows
+train quantum seed0 epoch 1: train 0.23460 validation 0.34439 chain length 5 skipped 0
+train quantum seed0 epoch 2: train 0.03878 validation 0.09916 chain length 6 skipped 0
+train quantum seed0 epoch 3: train 0.02399 validation 0.09547 chain length 7 skipped 0
+train quantum seed0 epoch 4: train 0.02582 validation 0.08741 chain length 8 skipped 0
+train quantum seed0 epoch 5: train 0.02849 validation 0.07561 chain length 9 skipped 0
+train quantum seed0 epoch 6: train 0.03180 validation 0.07825 chain length 10 skipped 0
+train quantum seed0 epoch 7: train 0.03552 validation 0.07629 chain length 11 skipped 0
+train quantum seed0 epoch 8: train 0.03855 validation 0.07497 chain length 12 skipped 0
+train quantum seed0 epoch 9: train 0.04227 validation 0.07803 chain length 13 skipped 0
+train quantum seed0 epoch 10: train 0.04586 validation 0.06752 chain length 14 skipped 0
+train quantum seed0 epoch 11: train 0.04929 validation 0.06903 chain length 15 skipped 0
+train quantum seed0 epoch 12: train 0.05251 validation 0.06390 chain length 16 skipped 0
+train quantum seed0 epoch 13: train 0.05606 validation 0.07025 chain length 17 skipped 0
+train quantum seed0 epoch 14: train 0.05848 validation 0.07140 chain length 18 skipped 0
+train quantum seed0 epoch 15: train 0.06127 validation 0.06519 chain length 19 skipped 0
+train quantum seed0 epoch 16: train 0.06286 validation 0.06438 chain length 20 skipped 0
+train quantum seed0 epoch 17: train 0.06147 validation 0.06367 chain length 20 skipped 0
+train quantum seed0 epoch 18: train 0.05982 validation 0.06200 chain length 20 skipped 0
+train quantum seed0 epoch 19: train 0.05905 validation 0.06200 chain length 20 skipped 0
+train quantum seed0 epoch 20: train 0.05832 validation 0.06163 chain length 20 skipped 0
+train quantum seed0 epoch 21: train 0.05729 validation 0.06232 chain length 20 skipped 0
+train quantum seed0 epoch 22: train 0.05631 validation 0.06337 chain length 20 skipped 0
+train quantum seed0 epoch 23: train 0.05525 validation 0.06195 chain length 20 skipped 0
+train quantum seed0 epoch 24: train 0.05469 validation 0.06045 chain length 20 skipped 0
+train quantum seed0 epoch 25: train 0.05378 validation 0.06122 chain length 20 skipped 0
+train quantum seed0 epoch 26: train 0.05335 validation 0.05995 chain length 20 skipped 0
+train quantum seed0 epoch 27: train 0.05281 validation 0.06084 chain length 20 skipped 0
+train quantum seed0 epoch 28: train 0.05227 validation 0.06086 chain length 20 skipped 0
+train quantum seed0 epoch 29: train 0.05169 validation 0.06003 chain length 20 skipped 0
+train quantum seed0 epoch 30: train 0.05122 validation 0.06029 chain length 20 skipped 0
+train quantum seed0 epoch 31: train 0.05068 validation 0.06023 chain length 20 skipped 0
+train quantum seed0 epoch 32: train 0.05020 validation 0.06021 chain length 20 skipped 0
+train quantum seed0 epoch 33: train 0.04990 validation 0.06002 chain length 20 skipped 0
+train quantum seed0 epoch 34: train 0.04957 validation 0.06015 chain length 20 skipped 0
+train quantum seed0 epoch 35: train 0.04937 validation 0.06088 chain length 20 skipped 0
+train quantum seed0 epoch 36: train 0.04911 validation 0.06056 chain length 20 skipped 0
+train quantum seed0 epoch 37: train 0.04896 validation 0.05994 chain length 20 skipped 0
+train quantum seed0 epoch 38: train 0.04883 validation 0.06026 chain length 20 skipped 0
+train quantum seed0 epoch 39: train 0.04867 validation 0.06026 chain length 20 skipped 0
+train quantum seed0 epoch 40: train 0.04867 validation 0.06015 chain length 20 skipped 0
+  train quantum seed0: trained, best validation loss 0.05994 (11,598 parameters)
+train quantum_noise_aware seed0: 11,598 parameters, 40 epochs, 16200 windows
+train quantum_noise_aware seed0 epoch 1: train 0.23479 validation 0.34725 chain length 5 skipped 0
+train quantum_noise_aware seed0 epoch 2: train 0.03991 validation 0.10168 chain length 6 skipped 0
+train quantum_noise_aware seed0 epoch 3: train 0.02455 validation 0.09228 chain length 7 skipped 0
+train quantum_noise_aware seed0 epoch 4: train 0.02608 validation 0.08802 chain length 8 skipped 0
+train quantum_noise_aware seed0 epoch 5: train 0.02814 validation 0.07758 chain length 9 skipped 0
+train quantum_noise_aware seed0 epoch 6: train 0.03210 validation 0.09196 chain length 10 skipped 0
+train quantum_noise_aware seed0 epoch 7: train 0.03575 validation 0.08517 chain length 11 skipped 0
+train quantum_noise_aware seed0 epoch 8: train 0.03855 validation 0.07634 chain length 12 skipped 0
+train quantum_noise_aware seed0 epoch 9: train 0.04271 validation 0.07742 chain length 13 skipped 0
+train quantum_noise_aware seed0 epoch 10: train 0.04580 validation 0.06758 chain length 14 skipped 0
+train quantum_noise_aware seed0 epoch 11: train 0.04947 validation 0.06818 chain length 15 skipped 0
+train quantum_noise_aware seed0 epoch 12: train 0.05280 validation 0.06476 chain length 16 skipped 0
+train quantum_noise_aware seed0 epoch 13: train 0.05591 validation 0.07104 chain length 17 skipped 0
+train quantum_noise_aware seed0 epoch 14: train 0.05874 validation 0.06978 chain length 18 skipped 0
+train quantum_noise_aware seed0 epoch 15: train 0.06135 validation 0.06701 chain length 19 skipped 0
+train quantum_noise_aware seed0 epoch 16: train 0.06360 validation 0.06393 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 17: train 0.06191 validation 0.06303 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 18: train 0.06023 validation 0.06068 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 19: train 0.05950 validation 0.06375 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 20: train 0.05892 validation 0.06070 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 21: train 0.05776 validation 0.06224 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 22: train 0.05663 validation 0.06367 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 23: train 0.05571 validation 0.06293 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 24: train 0.05543 validation 0.06015 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 25: train 0.05457 validation 0.06153 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 26: train 0.05413 validation 0.06046 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 27: train 0.05350 validation 0.06087 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 28: train 0.05295 validation 0.06122 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 29: train 0.05254 validation 0.06174 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 30: train 0.05200 validation 0.06092 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 31: train 0.05150 validation 0.06066 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 32: train 0.05110 validation 0.06065 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 33: train 0.05074 validation 0.06045 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 34: train 0.05039 validation 0.06022 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 35: train 0.05022 validation 0.06121 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 36: train 0.04997 validation 0.06107 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 37: train 0.04982 validation 0.06024 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 38: train 0.04971 validation 0.06100 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 39: train 0.04958 validation 0.06089 chain length 20 skipped 0
+train quantum_noise_aware seed0 epoch 40: train 0.04955 validation 0.06073 chain length 20 skipped 0
+  train quantum_noise_aware seed0: trained, best validation loss 0.06015 (11,598 parameters)
+
+Predictor check (chained error on test windows, normalised units, smaller is better):
+  classical              1 step 0.0383 | 10 steps 0.1563
+  quantum                1 step 0.0379 | 10 steps 0.1608 | 10 steps with combined defects 0.1665
+  quantum_noise_aware    1 step 0.0378 | 10 steps 0.1555 | 10 steps with combined defects 0.1549
+
+Closed-loop runs: 43 (each: 32 spacecraft, 60 steps)
+  true_equations_mpc           perfect                  at rest  93.8% | lost  1 | cost    4514.3 | 1.2 min
+  classical_mpc                perfect                  at rest  78.1% | lost  1 | cost    3371.4 | 0.2 min
+  classical_mpc_offset_free    perfect                  at rest  93.8% | lost  2 | cost    4205.4 | 0.2 min
+  (estimate: about 21 more minutes for the remaining 40 runs)
+  quantum_no_fix               perfect                  at rest  96.9% | lost  0 | cost    2753.9 | 1.3 min
+  quantum_no_fix               measurement_100_shots    at rest  90.6% | lost  0 | cost    2752.7 | 1.4 min
+  quantum_no_fix               measurement_10_shots     at rest  81.2% | lost  0 | cost    2758.5 | 1.5 min
+  quantum_no_fix               gate_errors_moderate     at rest  93.8% | lost  0 | cost    2750.2 | 1.3 min
+  quantum_no_fix               gate_errors_severe       at rest  87.5% | lost  0 | cost    2734.3 | 1.3 min
+  quantum_no_fix               readout_bias_moderate    at rest  96.9% | lost  0 | cost    2744.9 | 1.3 min
+  quantum_no_fix               readout_bias_severe      at rest  96.9% | lost  0 | cost    2738.9 | 1.3 min
+  quantum_no_fix               drift_during_run         at rest  96.9% | lost  0 | cost    2750.3 | 1.5 min
+  quantum_no_fix               sun_shadow_switching     at rest  93.8% | lost  0 | cost    2737.1 | 1.3 min
+  quantum_no_fix               combined_realistic       at rest  84.4% | lost  0 | cost    2742.3 | 1.4 min
+  quantum_noise_aware_only     perfect                  at rest  96.9% | lost  0 | cost    2710.9 | 1.4 min
+  quantum_noise_aware_only     measurement_100_shots    at rest  93.8% | lost  0 | cost    2718.7 | 1.6 min
+
+================================================================================
+Started 2026-11-22 19:57:17
+================================================================================
+SPACE PILOT — space01_quantum_hardware   (seed 0; one seed shows direction only)
+Device: processor
+Resolved configuration: {'model': {'name': 'chain_mamba', 'd_model': 24, 'd_state': 8, 'd_conv': 4, 
+'n_layers': 2, 'expand': 1, 'dt_rank': 2, 'dt_min': 0.06, 'dt_max': 0.5, 'delta_floor': 0.05, 'a_min': 1.0, 
+'ffn_hidden': 40, 'bias': True, 'final_norm': False, 'use_parallel_scan': True, 'mixer': True}, 'readout':
+ {'linear_skip': True, 'increment_normalisation': True}, 'name': 'space01_quantum_hardware', 
+ 'question': "When the quantum part of the spacecraft's predictor has realistic hardware defects, does the 
+ spacecraft lose accuracy or control, and do practising with noise plus a running correction bring it back to the level of the classical predictor on perfect hardware?\n", 'hypothesis': '(1) The problem is real: the quantum controller without fixes loses control or clearly loses accuracy (more than 20% higher tracking cost, or 10 points fewer spacecraft at rest) in at least one hardware-defect condition. (2) With both fixes it stays within 10% of the classical reference with the running correction, never loses control, and has at most 5 points fewer spacecraft at rest, in every condition.\n', 'math_signal': {'signal': 'POSITIVE that instability is possible; POSITIVE that the correction removes steady offsets; NEGATIVE that the correction alone prevents instability; INCONCLUSIVE overall\n', 'what_was_checked': '(1) Single-axis, small-angle linearisation (sigma ~ angle / 4, dt = 0.5 s), with the controller approximated by its infinite-horizon linear-quadratic regulator: the closed loop becomes UNSTABLE when the model believes a push turns the spacecraft less than 0.557 times as much as it really does (spectral radius 1). Believing pushes are stronger is safe up to at least 4 times. Script: analysis/s01_gain_margin.py. (2) The 30% inertia shrink alone makes pushes 1.43 times stronger than at the start: a predictor that does not adapt believes 0.70 of the truth (radius 0.561, stable). A further 20% under-estimate from hardware errors (0.70 x 0.80 = 0.56) brings it to the edge (radius 0.989). So instability needs the COMBINATION of mass change and hardware error, unless the memory works out the new inertia. (3) Fixed-point argument (as in mpc01c): a constant model error at rest is cancelled exactly by the running correction, so steady offsets from readout bias and slow drift should vanish. But the correction is ADDITIVE: it cannot fix a wrong belief about how strongly a push acts (a gain error), so on its own it should NOT prevent instability from (2). Practising with noise and the memory are the parts that can.\n', 'prediction': 'quantum_no_fix: at rest in most starts on perfect hardware; offsets under readout bias, drift and sun/shadow switching; possible loss of control under severe gate errors. quantum_offset_free_only: offsets removed, but any loss of control remains. quantum_both_fixes: inside the margin in most conditions; severe gate errors are the most likely failure.\n', 'assumptions': 'linearisation near pointing at the target; the regulator approximates a 10-step predictive controller; single seed shows direction only; every test condition lies inside the noise-aware training ranges (a beyond-range test is still needed for the paper).\n'}, 'system': {'name': 'spacecraft', 'dt': 0.5, 'substeps': 10, 'inertia_nominal': [1.0, 1.5, 0.8], 'u_max': 0.1}, 'data': {'train_trajectories': 600, 'val_trajectories': 100, 'test_trajectories': 100, 'trajectory_steps': 160, 'context_len': 10, 'horizon': 20, 'window_stride': 5, 'start_angle_max': 90.0, 'start_spin_max': 0.05, 'inertia_factor_low': 0.75, 'inertia_factor_high': 1.25, 'inertia_shrink_max': 0.35, 'gain_attitude_low': 0.02, 'gain_attitude_high': 0.3, 'gain_spin_low': 0.1, 'gain_spin_high': 0.8, 'excitation_fraction': 0.6, 'data_seed': 2026}, 'quantum': {'qubits': 6, 'circuit_layers': 3}, 'training': {'epochs': 40, 'batch_size': 128, 'lr': 0.002, 'lr_schedule': 'cosine', 'warmup_epochs': 3, 'lr_final_fraction': 0.01, 'lr_decay_gamma': 0.97, 'weight_decay': 1e-05, 'rollout_curriculum': {'start': 5, 'epochs': 15}, 'teacher_aux_weight': 0.5, 'state_noise_std': 0.0, 'grad_clip': 1.0, 'clamp_state': 50.0}, 'noise_aware_training': {'shots_choices': [None, 1000, 100, 30, 10], 'gate_error_max': 0.15, 'readout_a_max': 0.03, 'readout_b_max': 0.22}, 'controller': {'horizon': 10, 'q_attitude': 50.0, 'q_spin': 5.0, 'p_attitude': 100.0, 'p_spin': 10.0, 'r_input_change': 0.5, 'correction_filter': 0.5}, 'solver': {'iterations': 15, 'first_iterations': 40, 'learning_rate': 0.1}, 'test': {'starts': 32, 'start_seed': 7, 'start_angle_low': 20.0, 'start_angle_high': 60.0, 'start_spin_max': 0.01, 'steps': 60, 'inertia_shrink': 0.3, 'at_rest_angle': 2.0, 'at_rest_spin': 0.005, 'lost_control_spin': 0.5, 'sun_shadow_switch_steps': 20}, 'conditions': ['perfect', 'measurement_100_shots', 'measurement_10_shots', 'gate_errors_moderate', 'gate_errors_severe', 'readout_bias_moderate', 'readout_bias_severe', 'drift_during_run', 'sun_shadow_switching', 'combined_realistic'], 'defect_conditions': ['gate_errors_moderate', 'gate_errors_severe', 'readout_bias_moderate', 'readout_bias_severe', 'drift_during_run', 'sun_shadow_switching', 'combined_realistic'], 'versions': [{'name': 'true_equations_mpc', 'predictor': 'true_equations', 'offset_free': False, 'why': "best possible reference (knows the equations and today's inertia)"}, {'name': 'classical_mpc', 'predictor': 'classical', 'offset_free': False, 'why': 'classical Chain-Mamba, no correction'}, {'name': 'classical_mpc_offset_free', 'predictor': 'classical', 'offset_free': True, 'why': 'the perfect-hardware REFERENCE for the pass rules (same controller structure as both fixes)'}, {'name': 'quantum_no_fix', 'predictor': 'quantum', 'offset_free': False, 'why': 'shows the problem'}, {'name': 'quantum_noise_aware_only', 'predictor': 'quantum_noise_aware', 'offset_free': False, 'why': 'practising with noise alone'}, {'name': 'quantum_offset_free_only', 'predictor': 'quantum', 'offset_free': True, 'why': 'running correction alone'}, {'name': 'quantum_both_fixes', 'predictor': 'quantum_noise_aware', 'offset_free': True, 'why': 'the proposal'}], 'decision_rule': {'reference_version': 'classical_mpc_offset_free', 'problem_real': {'cost_rise_percent': 20, 'at_rest_drop_points': 10, 'more_lost_control_than_on_perfect_hardware': True}, 'fix_works': {'cost_above_reference_percent': 10, 'at_rest_below_reference_points': 5, 'lost_control_allowed': 0}, 'measurement_noise_negligible_percent': 5}, 'quick': {'data': {'train_trajectories': 40, 'val_trajectories': 10, 'test_trajectories': 10}, 'training': {'epochs': 2}, 'test': {'starts': 4, 'steps': 8}, 'solver': {'iterations': 3, 'first_iterations': 5}, 'conditions': ['perfect', 'combined_realistic'], 'defect_conditions': ['combined_realistic']}}
+Readout-error formula vs exact calculation: largest difference 1.79e-07
+Training windows: 16,200   (largest spin in data 0.65 rad/s, largest pointing error 118 degrees)
+  train classical seed0: loaded from classical_seed0.pt (11,610 parameters)
+  train quantum seed0: loaded from quantum_seed0.pt (11,598 parameters)
+  train quantum_noise_aware seed0: loaded from quantum_noise_aware_seed0.pt (11,598 parameters)
+
+Predictor check (chained error on test windows, normalised units, smaller is better):
+  classical              1 step 0.0383 | 10 steps 0.1563
+  quantum                1 step 0.0379 | 10 steps 0.1608 | 10 steps with combined defects 0.1661
+  quantum_noise_aware    1 step 0.0378 | 10 steps 0.1555 | 10 steps with combined defects 0.1548
+
+Closed-loop runs: 43 (each: 32 spacecraft, 60 steps)
+  quantum_noise_aware_only     measurement_10_shots     at rest  78.1% | lost  0 | cost    2717.5 | 1.7 min
+  quantum_noise_aware_only     gate_errors_moderate     at rest  84.4% | lost  0 | cost    2700.7 | 1.4 min
+  quantum_noise_aware_only     gate_errors_severe       at rest  96.9% | lost  0 | cost    2691.6 | 1.4 min
+  (estimate: about 38 more minutes for the remaining 25 runs)
+  quantum_noise_aware_only     readout_bias_moderate    at rest  90.6% | lost  0 | cost    2699.4 | 1.4 min
+  quantum_noise_aware_only     readout_bias_severe      at rest 100.0% | lost  0 | cost    2702.7 | 1.4 min
+  quantum_noise_aware_only     drift_during_run         at rest  96.9% | lost  0 | cost    2698.5 | 1.4 min
+  quantum_noise_aware_only     sun_shadow_switching     at rest  90.6% | lost  0 | cost    2704.2 | 1.4 min
+  quantum_noise_aware_only     combined_realistic       at rest  81.2% | lost  0 | cost    2693.2 | 1.4 min
+  quantum_offset_free_only     perfect                  at rest 100.0% | lost  0 | cost    2708.6 | 1.3 min
+  quantum_offset_free_only     measurement_100_shots    at rest  96.9% | lost  0 | cost    2704.0 | 1.4 min
+  quantum_offset_free_only     measurement_10_shots     at rest  75.0% | lost  0 | cost    2718.9 | 1.4 min
+  quantum_offset_free_only     gate_errors_moderate     at rest  96.9% | lost  0 | cost    2708.6 | 1.4 min
+  quantum_offset_free_only     gate_errors_severe       at rest  96.9% | lost  0 | cost    2700.3 | 1.3 min
+  quantum_offset_free_only     readout_bias_moderate    at rest 100.0% | lost  0 | cost    2704.3 | 1.4 min
+  quantum_offset_free_only     readout_bias_severe      at rest 100.0% | lost  0 | cost    2699.5 | 1.4 min
+  quantum_offset_free_only     drift_during_run         at rest 100.0% | lost  0 | cost    2703.9 | 1.5 min
+  quantum_offset_free_only     sun_shadow_switching     at rest 100.0% | lost  0 | cost    2699.4 | 1.4 min
+  quantum_offset_free_only     combined_realistic       at rest 100.0% | lost  0 | cost    2702.9 | 1.4 min
+  quantum_both_fixes           perfect                  at rest  96.9% | lost  0 | cost    2687.3 | 1.4 min
+  quantum_both_fixes           measurement_100_shots    at rest 100.0% | lost  0 | cost    2688.1 | 1.3 min
+  quantum_both_fixes           measurement_10_shots     at rest  84.4% | lost  0 | cost    2688.5 | 1.5 min
+  quantum_both_fixes           gate_errors_moderate     at rest 100.0% | lost  0 | cost    2679.5 | 1.4 min
+  quantum_both_fixes           gate_errors_severe       at rest  96.9% | lost  0 | cost    2674.0 | 1.4 min
+  quantum_both_fixes           readout_bias_moderate    at rest 100.0% | lost  0 | cost    2681.7 | 1.5 min
+  quantum_both_fixes           readout_bias_severe      at rest 100.0% | lost  0 | cost    2674.6 | 1.3 min
+  quantum_both_fixes           drift_during_run         at rest  96.9% | lost  0 | cost    2678.1 | 1.3 min
+  quantum_both_fixes           sun_shadow_switching     at rest  93.8% | lost  0 | cost    2674.5 | 1.3 min
+  quantum_both_fixes           combined_realistic       at rest 100.0% | lost  0 | cost    2668.3 | 1.4 min
+RESULT — space01_quantum_hardware   (1 seed: direction only)
+
+Question: When the quantum part of the spacecraft's predictor has realistic hardware defects, does the spacecraft lose accuracy or control, and do practising with noise plus a running correction bring it back to the level of the classical predictor on perfect hardware?
+
+                                                                At rest  Lost  Tracking cost  vs reference
+  True equations (knows the inertia)                                94%     1         4514.3         +7.3%
+  Classical Chain-Mamba                                             78%     1         3371.4        -19.8%
+  Classical Chain-Mamba + running correction                        94%     2         4205.4         +0.0%
+  Quantum, no fix                                                   97%     0         2753.9        -34.5%
+  Quantum, no fix, combined defects                                 84%     0         2742.3        -34.8%
+  Quantum, practising with noise only                               97%     0         2710.9        -35.5%
+  Quantum, practising with noise only, combined defects             81%     0         2693.2        -36.0%
+  Quantum, running correction only                                 100%     0         2708.6        -35.6%
+  Quantum, running correction only, combined defects               100%     0         2702.9        -35.7%
+  Quantum, both fixes                                               97%     0         2687.3        -36.1%
+  Quantum, both fixes, combined defects                            100%     0         2668.3        -36.6%
+  (tracking cost: sum of squared pointing error in degrees over the run; smaller is better)
+
+1. Is the problem real? (quantum, no fix, against itself on perfect hardware)
+   gate_errors_moderate     cost    -0.1%  at rest   94%  lost  0  -> ok
+   gate_errors_severe       cost    -0.7%  at rest   88%  lost  0  -> ok
+   readout_bias_moderate    cost    -0.3%  at rest   97%  lost  0  -> ok
+   readout_bias_severe      cost    -0.5%  at rest   97%  lost  0  -> ok
+   drift_during_run         cost    -0.1%  at rest   97%  lost  0  -> ok
+   sun_shadow_switching     cost    -0.6%  at rest   94%  lost  0  -> ok
+   combined_realistic       cost    -0.4%  at rest   84%  lost  0  -> HURTS
+   => Problem: REAL
+
+2. Do both fixes work? (quantum with both fixes, against the reference on perfect hardware)
+   perfect                  cost   -36.1%  at rest   97%  lost  0  -> PASS
+   measurement_100_shots    cost   -36.1%  at rest  100%  lost  0  -> PASS
+   measurement_10_shots     cost   -36.1%  at rest   84%  lost  0  -> FAIL
+   gate_errors_moderate     cost   -36.3%  at rest  100%  lost  0  -> PASS
+   gate_errors_severe       cost   -36.4%  at rest   97%  lost  0  -> PASS
+   readout_bias_moderate    cost   -36.2%  at rest  100%  lost  0  -> PASS
+   readout_bias_severe      cost   -36.4%  at rest  100%  lost  0  -> PASS
+   drift_during_run         cost   -36.3%  at rest   97%  lost  0  -> PASS
+   sun_shadow_switching     cost   -36.4%  at rest   94%  lost  0  -> PASS
+   combined_realistic       cost   -36.6%  at rest  100%  lost  0  -> PASS
+   => Fixes: PARTLY
+
+3. Which fix matters? (tracking cost against the reference, %; lost-control count in brackets)
+   condition                               no_fix      noise_aware_only      offset_free_only            both_fixes
+   perfect                             -34.5% (0)            -35.5% (0)            -35.6% (0)            -36.1% (0)
+   measurement_100_shots               -34.5% (0)            -35.4% (0)            -35.7% (0)            -36.1% (0)
+   measurement_10_shots                -34.4% (0)            -35.4% (0)            -35.3% (0)            -36.1% (0)
+   gate_errors_moderate                -34.6% (0)            -35.8% (0)            -35.6% (0)            -36.3% (0)
+   gate_errors_severe                  -35.0% (0)            -36.0% (0)            -35.8% (0)            -36.4% (0)
+   readout_bias_moderate               -34.7% (0)            -35.8% (0)            -35.7% (0)            -36.2% (0)
+   readout_bias_severe                 -34.9% (0)            -35.7% (0)            -35.8% (0)            -36.4% (0)
+   drift_during_run                    -34.6% (0)            -35.8% (0)            -35.7% (0)            -36.3% (0)
+   sun_shadow_switching                -34.9% (0)            -35.7% (0)            -35.8% (0)            -36.4% (0)
+   combined_realistic                  -34.8% (0)            -36.0% (0)            -35.7% (0)            -36.6% (0)
+
+4. Is pure measurement noise negligible? (quantum, no fix, against itself on perfect hardware)
+   measurement_100_shots    cost   -0.0%  lost 0  -> NEGLIGIBLE
+   measurement_10_shots     cost   +0.2%  lost 0  -> NEGLIGIBLE
+
+What this means:
+  • Classical Chain-Mamba vs the true equations while the mass changes: -25.3% tracking cost -> clearly better (on this seed) (smaller is better).
+  • Quantum vs classical predictor, both on perfect hardware, no fixes: -18.3% -> slightly better.
+  • Severe readout bias, final pointing error (median): no fix 0.76 degrees, with the running correction 0.21 degrees.
+
+Math predicted: quantum_no_fix: at rest in most starts on perfect hardware; offsets under readout bias, drift and sun/shadow switching; possible loss of control under severe gate errors. quantum_offset_free_only: offsets removed, but any loss of control remains. quantum_both_fixes: inside the margin in most conditions; severe gate errors are the most likely failure.
+(Compare by hand: did the correction remove the offsets, and did it fail to stop any loss of control?)
+
+Decision: problem REAL; fixes PARTLY. One seed only: direction, not proof.
+Finished 2026-11-22 20:36:50
