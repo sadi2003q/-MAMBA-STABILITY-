@@ -144,6 +144,12 @@ and run `--task predict`. Tether is then tested on a new trajectory (new random 
 made at test time. Widen `start_range` or `input_amplitude` in the same block to test **outside** the ranges
 Tether was trained on. The summary always says which test data was used.
 
+The same can be switched on for one run from the command line, without editing the file:
+
+```
+python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 778
+```
+
 ---
 
 ## Expected Van der Pol results (seed 0, processor)

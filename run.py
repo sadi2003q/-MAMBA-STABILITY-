@@ -29,6 +29,15 @@ Options
     --device cpu        cpu | cuda | auto. Train and predict default: `device` in config.yaml.
                         Control default: cpu
     --quick no          yes = code check only (very small run, a minute or two). Never read its numbers.
+    --new-test-data yes (predict only) yes = test on a BRAND-NEW trajectory, no = the usual test trajectory.
+                        Default: `use` in prediction.new_test_data of config.yaml
+    --test-seed 778     (predict only) seed of the brand-new trajectory. Default: `seed` in config.yaml
+
+Example: test the newest model on three brand-new trajectories, one after another:
+
+    python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 777
+    python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 778
+    python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 779
 
 Results are written to results/<system>/training/<date_time>/, results/<system>/predict/<date_time>/
 or results/<system>/control/<date_time>/.
@@ -77,6 +86,10 @@ def read_command_line():
                         help="predict and control: path to a model.pt (default: the newest trained model)")
     parser.add_argument("--device", default=None, help="cpu | cuda | auto")
     parser.add_argument("--quick", type=yes_or_no, default=False, help="yes = code check only (default no)")
+    parser.add_argument("--new-test-data", type=yes_or_no, default=None,
+                        help="predict only: yes = test on a brand-new trajectory (default: from config.yaml)")
+    parser.add_argument("--test-seed", type=int, default=None,
+                        help="predict only: seed of the brand-new trajectory (default: from config.yaml)")
     return parser.parse_args()
 
 
@@ -96,13 +109,19 @@ def main():
         print(f"No system called '{options.system}'. Known systems: {known}")
         sys.exit(1)
 
+    # Step 2b: the new-test-data options only make sense for --task predict
+    if options.task != "predict":
+        if options.new_test_data is not None or options.test_seed is not None:
+            print("Note: --new-test-data and --test-seed are used by --task predict only; ignored here.")
+
     # Step 3: run the chosen task
     if options.task == "train":
         train_system(system_folder, results_root=results_root, device_name=options.device, quick=options.quick)
 
     if options.task == "predict":
         predict_system(system_folder, results_root=results_root, model_path=options.model,
-                       device_name=options.device, quick=options.quick)
+                       device_name=options.device, quick=options.quick,
+                       new_test_data=options.new_test_data, test_seed=options.test_seed)
 
     if options.task == "control":
         if options.device is None:

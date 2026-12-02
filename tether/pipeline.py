@@ -19,7 +19,7 @@ import torch
 import yaml
 
 from tether.console import ConsoleLog, short_path
-from tether.load_equation import load_system
+from tether.load_equation import check_every_name_present, load_system
 from tether.make_data import build_dataset, describe_test_data, make_new_test_trajectory
 from tether.model import count_parameters, load_model, save_model
 from tether.predict import example_prediction, test_horizons
@@ -259,7 +259,8 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
     return run_folder
 
 
-def predict_system(system_folder, results_root="results", model_path=None, device_name=None, quick=False):
+def predict_system(system_folder, results_root="results", model_path=None, device_name=None, quick=False,
+                   new_test_data=None, test_seed=None):
     """
     Load a TRAINED Tether model (no training) and run the prediction test again.
 
@@ -281,6 +282,11 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
         "cpu", "cuda" or "auto". None = use `device` from config.yaml.
     quick : bool
         True = only a few test windows (code check).
+    new_test_data : bool or None
+        True / False = switch prediction.new_test_data.use on / off for this run only.
+        None = use the value in config.yaml.
+    test_seed : int or None
+        The seed of the new test trajectory for this run only. None = the seed in config.yaml.
 
     Returns
     -------
@@ -289,12 +295,32 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     Example
     -------
         run_folder = predict_system("equations/van_der_pol")
+        run_folder = predict_system("equations/van_der_pol", new_test_data=True, test_seed=778)
     """
     # ------------------------------------------------------------------
     # Step 1: read and check the system files
     # ------------------------------------------------------------------
     system = load_system(system_folder)
-    current_prediction_settings = system.settings["prediction"]
+    current_prediction_settings = copy.deepcopy(system.settings["prediction"])
+
+    # Step 1b: the command-line options override the new_test_data block of config.yaml (this run only)
+    if current_prediction_settings.get("new_test_data") is None:
+        current_prediction_settings["new_test_data"] = {"use": False, "seed": 777}
+    new_test_block = current_prediction_settings["new_test_data"]
+
+    if new_test_data is not None:
+        new_test_block["use"] = bool(new_test_data)
+    if test_seed is not None:
+        new_test_block["seed"] = int(test_seed)
+
+    # Step 1c: if the new test data is switched on, its optional ranges must name every state / input
+    if bool(new_test_block.get("use", False)):
+        if new_test_block.get("start_range") is not None:
+            check_every_name_present(system.state_names, new_test_block["start_range"],
+                                     "prediction.new_test_data.start_range", "config.yaml")
+        if new_test_block.get("input_amplitude") is not None:
+            check_every_name_present(system.input_names, new_test_block["input_amplitude"],
+                                     "prediction.new_test_data.input_amplitude", "config.yaml")
 
     if device_name is None:
         device_name = system.settings.get("device", "cpu")
