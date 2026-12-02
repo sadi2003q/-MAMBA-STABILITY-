@@ -24,50 +24,9 @@ from tether.control.predictors import TetherPredictor, TrueEquationPredictor
 from tether.load_equation import load_system
 from tether.make_data import build_dataset, normaliser_from_dictionary
 from tether.model import count_parameters, load_model
-from tether.pipeline import describe_device, make_run_folder, pick_device
+from tether.pipeline import describe_device, find_newest_model, make_run_folder, pick_device
 from tether.report import save_json
 from tether.training import set_seed
-
-
-# ==========================================================================================================
-# Finding the trained model
-# ==========================================================================================================
-def find_newest_model(results_root, system_name, quick):
-    """
-    The model.pt of the newest training run of a system.
-
-    Parameters
-    ----------
-    results_root : Path
-    system_name : str
-    quick : bool
-        False = ignore quick (code-check) runs. True = take the newest run of any kind.
-
-    Returns
-    -------
-    Path or None   (None if there is no trained model yet)
-    """
-    training_folder = Path(results_root) / system_name / "training"
-    if not training_folder.is_dir():
-        return None
-
-    # Step 1: every run folder that has a model.pt
-    candidates = []
-    for run_folder in training_folder.iterdir():
-        model_path = run_folder / "model.pt"
-        if not model_path.exists():
-            continue
-        if run_folder.name.endswith("_quick") and not quick:
-            continue
-        candidates.append(run_folder)
-
-    if len(candidates) == 0:
-        return None
-
-    # Step 2: folder names start with the date and time, so the largest name is the newest run
-    candidates.sort(key=lambda folder: folder.name)
-    newest = candidates[-1]
-    return newest / "model.pt"
 
 
 # ==========================================================================================================

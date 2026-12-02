@@ -11,15 +11,16 @@ Progressive Horizon Training, tests it at every horizon, and draws the pictures.
 
 Quick start (from Python):
 
-    from tether import train_system, control_system
+    from tether import train_system, predict_system, control_system
 
-    train_system("equations/van_der_pol")
-    control_system("equations/van_der_pol")
+    train_system("equations/van_der_pol")       # train a new model, then test it
+    predict_system("equations/van_der_pol")     # test the newest trained model again (no training)
+    control_system("equations/van_der_pol")     # model predictive control with the newest trained model
 
 Or from the command line: see run.py.
 """
 
-from tether.pipeline import train_system
+from tether.pipeline import predict_system, train_system
 from tether.control.control_pipeline import control_system
 
-__all__ = ["train_system", "control_system"]
+__all__ = ["train_system", "predict_system", "control_system"]

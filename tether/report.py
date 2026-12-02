@@ -132,6 +132,68 @@ def make_summary(system, horizon_results, record, number_of_parameters, device_t
     return "\n".join(lines)
 
 
+def make_prediction_summary(system, horizon_results, number_of_parameters, model_path, device_text, quick):
+    """
+    The plain-language summary of a prediction-only run (--task predict: no training).
+
+    Parameters
+    ----------
+    system : System
+        With the settings saved with the model (and the current prediction block).
+    horizon_results : list of dict
+        From test_horizons().
+    number_of_parameters : int
+    model_path : str
+        The model.pt that was tested.
+    device_text : str
+    quick : bool
+
+    Returns
+    -------
+    str
+    """
+    training_settings = system.settings["training"]
+    horizon_final = int(training_settings["horizon_final"])
+
+    lines = []
+
+    # Part 1: title
+    if quick:
+        lines.append(f"PREDICTION TEST — {system.name}   (QUICK MODE: code check only — do not read the numbers)")
+    else:
+        lines.append(f"PREDICTION TEST — {system.name}   (no training; {device_text})")
+    lines.append("")
+
+    # Part 2: which model
+    lines.append(f"Tether model: {model_path}")
+    lines.append(f"  {number_of_parameters:,} parameters, trained with chains up to {horizon_final} steps "
+                 f"(seed {training_settings['seed']})")
+    lines.append("")
+
+    # Part 3: the horizon table (the same table as after training)
+    lines.append("Chained prediction on the test data (physical units, smaller is better):")
+    lines.append("")
+    lines.append(f"  {'Horizon':>8s}  {'Chained error':>14s}  {'Error at step 1':>16s}  "
+                 f"{'Error at last step':>19s}  {'Windows':>8s}  Note")
+    for result in horizon_results:
+        if result["horizon"] > horizon_final:
+            note = "longer than training"
+        elif result["horizon"] == horizon_final:
+            note = "same as training"
+        else:
+            note = ""
+        if result["ran_away"]:
+            note = note + "  RAN AWAY in " + str(result["windows_hit_clamp"]) + " windows"
+        lines.append(f"  {result['horizon']:>8d}  {format_number(result['chained_error']):>14s}  "
+                     f"{format_number(result['one_step_error']):>16s}  "
+                     f"{format_number(result['final_step_error']):>19s}  {result['windows']:>8d}  {note}")
+    lines.append("")
+    lines.append("  Chained error = root-mean-square error averaged over every predicted step.")
+    lines.append("")
+
+    return "\n".join(lines)
+
+
 def save_summary(text, path):
     """
     Save the summary text as summary.md.

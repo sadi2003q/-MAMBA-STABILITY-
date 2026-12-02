@@ -1,12 +1,17 @@
 """
-The whole training task in one function: read the system -> make data -> train -> test -> report -> pictures.
+The two prediction tasks, each in one function:
 
-run.py calls train_system(). You can also call it yourself from Python or a notebook:
+    train_system()    read the system -> make data -> train -> test -> report -> pictures
+    predict_system()  read the system -> load a TRAINED model (no training) -> test -> report -> pictures
 
-    from tether.pipeline import train_system
+run.py calls them. You can also call them yourself from Python or a notebook:
+
+    from tether.pipeline import train_system, predict_system
     run_folder = train_system("equations/van_der_pol")
+    run_folder = predict_system("equations/van_der_pol")      # uses the newest trained model
 """
 
+import copy
 import time
 from pathlib import Path
 
@@ -16,9 +21,10 @@ import yaml
 from tether.console import ConsoleLog
 from tether.load_equation import load_system
 from tether.make_data import build_dataset
-from tether.model import count_parameters, save_model
+from tether.model import count_parameters, load_model, save_model
 from tether.predict import example_prediction, test_horizons
-from tether.report import make_summary, save_json, save_summary, save_training_log
+from tether.report import (make_prediction_summary, make_summary, save_json, save_summary,
+                           save_training_log)
 from tether.training import train_tether
 from tether.visualize import (plot_error_vs_step, plot_phase_picture, plot_training_curves,
                               plot_true_vs_predicted_over_time)
@@ -91,6 +97,48 @@ def make_run_folder(results_root, system_name, task, quick):
     folder = Path(results_root) / system_name / task / name
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def find_newest_model(results_root, system_name, quick):
+    """
+    The model.pt of the newest training run of a system.
+
+    Parameters
+    ----------
+    results_root : Path
+    system_name : str
+    quick : bool
+        False = ignore quick (code-check) runs. True = take the newest run of any kind.
+
+    Returns
+    -------
+    Path or None   (None if there is no trained model yet)
+
+    Example
+    -------
+        path = find_newest_model(Path("results"), "van_der_pol", False)
+    """
+    training_folder = Path(results_root) / system_name / "training"
+    if not training_folder.is_dir():
+        return None
+
+    # Step 1: every run folder that has a model.pt
+    candidates = []
+    for run_folder in training_folder.iterdir():
+        model_path = run_folder / "model.pt"
+        if not model_path.exists():
+            continue
+        if run_folder.name.endswith("_quick") and not quick:
+            continue
+        candidates.append(run_folder)
+
+    if len(candidates) == 0:
+        return None
+
+    # Step 2: folder names start with the date and time, so the largest name is the newest run
+    candidates.sort(key=lambda folder: folder.name)
+    newest = candidates[-1]
+    return newest / "model.pt"
 
 
 def train_system(system_folder, results_root="results", device_name=None, quick=False):
@@ -209,6 +257,142 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
 
     # ------------------------------------------------------------------
     # Step 8: show the summary and finish
+    # ------------------------------------------------------------------
+    log.say("")
+    log.say(summary)
+    log.say(f"Files: {run_folder}")
+    log.close()
+
+    return run_folder
+
+
+def predict_system(system_folder, results_root="results", model_path=None, device_name=None, quick=False):
+    """
+    Load a TRAINED Tether model (no training) and run the prediction test again.
+
+    Useful after changing prediction.horizons_to_test in config.yaml, for example to [50, 100, 200].
+
+    Which settings are used:
+        - prediction block (horizons_to_test, max_test_windows): from the CURRENT config.yaml
+        - everything else (data, model, training): from the config SAVED with the model,
+          so the test trajectory is exactly the one the model was tested on before
+
+    Parameters
+    ----------
+    system_folder : str or Path
+        For example "equations/van_der_pol".
+    results_root : str or Path
+    model_path : str, Path or None
+        The trained model.pt. None = the newest training run of this system.
+    device_name : str or None
+        "cpu", "cuda" or "auto". None = use `device` from config.yaml.
+    quick : bool
+        True = only a few test windows (code check).
+
+    Returns
+    -------
+    Path   the run folder (holds metrics.json, summary.md, log.txt, plots/)
+
+    Example
+    -------
+        run_folder = predict_system("equations/van_der_pol")
+    """
+    # ------------------------------------------------------------------
+    # Step 1: read and check the system files
+    # ------------------------------------------------------------------
+    system = load_system(system_folder)
+    current_prediction_settings = system.settings["prediction"]
+
+    if device_name is None:
+        device_name = system.settings.get("device", "cpu")
+    device = pick_device(device_name)
+
+    # ------------------------------------------------------------------
+    # Step 2: run folder and log file
+    # ------------------------------------------------------------------
+    run_folder = make_run_folder(results_root, system.name, "predict", quick)
+    log = ConsoleLog(run_folder / "log.txt")
+
+    log.say(f"Tether — prediction test on {system.name} (no training)")
+    if quick:
+        log.say("  QUICK MODE: code check only — do not read the numbers")
+
+    # ------------------------------------------------------------------
+    # Step 3: the trained model
+    # ------------------------------------------------------------------
+    if model_path is None:
+        model_path = find_newest_model(results_root, system.name, quick)
+        if model_path is None:
+            log.say(f"  No trained model found in {Path(results_root) / system.name / 'training'}.")
+            log.say("  Train one first:  python run.py --system " + system.name + " --task train")
+            log.close()
+            raise SystemExit(1)
+
+    model_path = Path(model_path)
+    model, saved = load_model(model_path, device)
+    log.say(f"  Tether model: {model_path}  ({count_parameters(model):,} parameters)")
+    log.say(f"  Device: {describe_device(device)}")
+
+    # ------------------------------------------------------------------
+    # Step 4: settings: the saved ones, with the CURRENT prediction block
+    # ------------------------------------------------------------------
+    settings = copy.deepcopy(saved["config"])
+    settings["prediction"] = current_prediction_settings
+    system.settings = settings
+    system.time_step = float(settings["data"]["time_step"])
+
+    with open(run_folder / "config_used.yaml", "w") as file:
+        yaml.safe_dump(settings, file, sort_keys=False)
+    log.detail(f"Model path: {model_path.resolve()}")
+    log.detail(f"Horizons to test: {current_prediction_settings['horizons_to_test']}")
+
+    # ------------------------------------------------------------------
+    # Step 5: rebuild the test trajectory (the same data seed -> the same test data)
+    # ------------------------------------------------------------------
+    log.say("  Rebuilding the test data from the equation ...")
+    dataset = build_dataset(system, quick=quick)
+
+    # ------------------------------------------------------------------
+    # Step 6: the prediction test at every horizon
+    # ------------------------------------------------------------------
+    log.say("  Testing chained prediction at every horizon ...")
+    horizon_results = test_horizons(model, system, dataset, device, quick=quick)
+
+    # ------------------------------------------------------------------
+    # Step 7: numbers and summary
+    # ------------------------------------------------------------------
+    metrics = {}
+    metrics["system"] = system.name
+    metrics["quick"] = bool(quick)
+    metrics["device"] = describe_device(device)
+    metrics["model"] = str(model_path)
+    metrics["parameters"] = count_parameters(model)
+    metrics["horizons"] = horizon_results
+    save_json(metrics, run_folder / "metrics.json")
+
+    summary = make_prediction_summary(system, horizon_results, count_parameters(model), str(model_path),
+                                      describe_device(device), quick)
+    save_summary(summary, run_folder / "summary.md")
+
+    # ------------------------------------------------------------------
+    # Step 8: pictures (no training curves: nothing was trained)
+    # ------------------------------------------------------------------
+    plots_folder = run_folder / "plots"
+    plots_folder.mkdir(exist_ok=True)
+
+    longest_horizon = 0
+    for result in horizon_results:
+        longest_horizon = max(longest_horizon, result["horizon"])
+
+    example = example_prediction(model, system, dataset, device, longest_horizon)
+    plot_true_vs_predicted_over_time(example, system.state_names, system.time_step,
+                                     plots_folder / "true_vs_predicted_over_time.png")
+    plot_phase_picture(example, system.state_names, plots_folder / "phase_picture.png")
+    plot_error_vs_step(horizon_results, int(settings["training"]["horizon_final"]),
+                       plots_folder / "error_vs_step.png")
+
+    # ------------------------------------------------------------------
+    # Step 9: show the summary and finish
     # ------------------------------------------------------------------
     log.say("")
     log.say(summary)

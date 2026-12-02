@@ -43,8 +43,15 @@ Every library needed is already installed on Kaggle.
 conda env create -f environment.yml
 conda activate tether
 python run.py --system van_der_pol --task train
+python run.py --system van_der_pol --task predict
 python run.py --system van_der_pol --task control
 ```
+
+| Task | What it does |
+|---|---|
+| `--task train` | trains a NEW model, then runs the prediction test (old models are kept) |
+| `--task predict` | loads a trained model (newest, or `--model PATH`) and runs only the prediction test, no training |
+| `--task control` | model predictive control with a trained model (newest, or `--model PATH`) |
 
 ### Code check first (one or two minutes)
 
@@ -67,7 +74,7 @@ never read its numbers.
 │   ├── predict.py                chained prediction for any number of steps, horizon test
 │   ├── report.py                 numbers, summary, training log
 │   ├── visualize.py              pictures: true system vs Tether
-│   ├── pipeline.py               the whole training task: train_system()
+│   ├── pipeline.py               the whole tasks: train_system(), predict_system()
 │   ├── maths.py                  sin, cos, exp, sqrt ... for your equation file
 │   ├── console.py                screen messages and the log file
 │   └── control/                  MODEL PREDICTIVE CONTROL
@@ -88,6 +95,7 @@ never read its numbers.
     └── van_der_pol/
         ├── training/<date_time>/ model.pt, metrics.json, summary.md, train_log.csv, log.txt,
         │                         config_used.yaml, plots/
+        ├── predict/<date_time>/  metrics.json, summary.md, log.txt, config_used.yaml, plots/
         └── control/<date_time>/  results.csv, metrics.json, summary.md, log.txt, control_used.yaml, plots/
 ```
 
@@ -117,7 +125,8 @@ If a file is wrong, the library stops **before** any slow work and says what to 
 | `prediction.horizons_to_test` | horizons reported in the results ([10, 20, 50, 100]) |
 
 Testing at a horizon longer than `horizon_final` shows whether one trained model works further ahead than
-it was trained for.
+it was trained for. To test new horizons without training again, change `horizons_to_test` and run
+`--task predict`.
 
 ---
 
