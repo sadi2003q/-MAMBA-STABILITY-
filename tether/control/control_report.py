@@ -156,7 +156,7 @@ def control_summary_parts(system_name, scored_state, goal_text, number_of_starts
     ----------
     system_name : str
     scored_state : str
-        Name of the scored state (task.scored_state).
+        Name(s) of the scored state(s), for example "position" or "level_1, level_2".
     goal_text : str
         The goal, for example "position 0, velocity 0".
     number_of_starts : int
@@ -210,7 +210,7 @@ def control_summary_parts(system_name, scored_state, goal_text, number_of_starts
 
     notes = []
     notes.append(f"Medians over the starting points. Tracking error = sum over time of "
-                 f"({scored_state} - goal)^2, smaller is better.")
+                 f"(state - goal)^2 over {scored_state}, smaller is better.")
     for name, summary in per_controller.items():
         if summary["blew_up"] > 0:
             notes.append(f"{CONTROLLER_LABELS[name]}: {summary['blew_up']} of {summary['starts']} runs blew up.")

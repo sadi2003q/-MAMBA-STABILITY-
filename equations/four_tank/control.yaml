@@ -1,0 +1,79 @@
+# Four-tank process — model predictive control: fill tanks 1 and 2 to target levels and hold them there.
+#
+# Settings from Cevaal, de Jong and Lazar (2026), four-tank test: planning horizon 20, weight 100 on the
+# tracked levels, weight 1 on the change of the pump flows, pump flows between 0 and 4.
+# OUR OWN CHOICES (to disclose): the goal (the levels that pumps 2 and 2 hold at steady state), the final-step
+# weight (= the step weight), the starting levels, 200 steps (1,000 s), rest distance 0.05 m, the solver
+# settings and offset-free correction (the same as the Van der Pol offset-free run).
+#
+# This is the FIRST four-tank control test: there is no earlier result to reproduce.
+
+# ---------------------------------------------------------------------------------------------------------
+# The task
+# ---------------------------------------------------------------------------------------------------------
+task:
+  goal_state:                    # the steady state for pump_1 = 2.0 and pump_2 = 2.0 (metres)
+    level_1: 0.7425
+    level_2: 0.8348
+    level_3: 0.6590
+    level_4: 0.9909
+  scored_state: [level_1, level_2]   # tracking error = sum over time of (level - goal)^2 for tanks 1 and 2
+
+  number_of_starts: 100
+  start_seed: 2026
+  start_range:                   # the same range as the training data
+    level_1: [0.1, 1.2]
+    level_2: [0.1, 1.2]
+    level_3: [0.1, 1.2]
+    level_4: [0.1, 1.2]
+
+  steps: 200                     # 200 x 5 s = 1,000 s (about five tank time constants)
+  rest_distance: 0.05            # "at rest" = distance to the goal (all four levels) below 0.05 m at the end
+  timing_steps: 30
+
+# ---------------------------------------------------------------------------------------------------------
+# The planner
+# ---------------------------------------------------------------------------------------------------------
+planner:
+  planning_horizon: 20
+
+  state_weights:                 # only tanks 1 and 2 are tracked (as in Cevaal et al.)
+    level_1: 100.0
+    level_2: 100.0
+    level_3: 0.0
+    level_4: 0.0
+  final_state_weights:
+    level_1: 100.0
+    level_2: 100.0
+    level_3: 0.0
+    level_4: 0.0
+  input_change_weights:
+    pump_1: 1.0
+    pump_2: 1.0
+  input_limits:                  # pump flows (cubic metres per hour)
+    pump_1: [0.0, 4.0]
+    pump_2: [0.0, 4.0]
+
+  # --- solver (Adam on the planned pump flows) ---
+  solver_rounds: 20
+  solver_rounds_first_plan: 50
+  solver_step_size: 0.1          # smaller than Van der Pol's 0.5: the pump range is only 0 to 4
+  threads: 1
+
+  # --- offset-free correction ---
+  offset_free: true
+  offset_filter: 0.5
+
+# ---------------------------------------------------------------------------------------------------------
+# Pass rules for the Tether controller (fixed BEFORE running)
+# ---------------------------------------------------------------------------------------------------------
+pass_rules:
+  all_reach_rest: true
+  max_error_above_true_percent: 20
+  max_planning_seconds: 5.0      # below the 5 s sampling time
+
+# ---------------------------------------------------------------------------------------------------------
+# Check Tether's predictions on test data before control starts
+# ---------------------------------------------------------------------------------------------------------
+predictor_check:
+  windows: 200

@@ -279,6 +279,32 @@ def check_config(settings, state_names, input_names):
     check_every_name_present(input_names, data_settings.get("input_amplitude"), "data.input_amplitude",
                              file_name)
 
+    # Step 2b: the input signal type
+    signal_settings = data_settings.get("input_signal", {})
+    signal_type = signal_settings.get("type", "multisine")
+    if signal_type not in ["multisine", "step_and_hold"]:
+        stop(f"In {file_name}, data.input_signal.type must be multisine or step_and_hold (found '{signal_type}').")
+    if signal_type == "step_and_hold":
+        for key in ["hold_min", "hold_max"]:
+            if key not in signal_settings:
+                stop(f"In {file_name}, data.input_signal needs '{key}' for the step_and_hold signal.")
+
+    # Step 2c: the optional simulation block
+    simulation = settings.get("simulation")
+    if simulation is not None:
+        method = simulation.get("method", "euler")
+        if method not in ["euler", "runge_kutta_4"]:
+            stop(f"In {file_name}, simulation.method must be euler or runge_kutta_4 (found '{method}').")
+        if int(simulation.get("substeps", 1)) < 1:
+            stop(f"In {file_name}, simulation.substeps must be at least 1.")
+        limits = simulation.get("lower_limits")
+        if limits is not None:
+            if not isinstance(limits, dict):
+                stop(f"In {file_name}, simulation.lower_limits must list state names, for example  level_1: 0.0")
+            for key in limits:
+                if key not in state_names:
+                    stop(f"In {file_name}, simulation.lower_limits has '{key}', which is not one of {state_names}.")
+
     # Step 3: the time step must be a positive number
     time_step = float(data_settings.get("time_step", 0.0))
     if time_step <= 0.0:
@@ -339,9 +365,18 @@ def check_control_file(control_settings, state_names, input_names):
                              "planner.input_change_weights", file_name)
     check_every_name_present(input_names, planner.get("input_limits"), "planner.input_limits", file_name)
 
+    # task.scored_state: one state name, or a list of state names
     scored_state = task.get("scored_state")
-    if scored_state not in state_names:
-        stop(f"In {file_name}, task.scored_state must be one of {state_names} (found {scored_state!r}).")
+    if isinstance(scored_state, str):
+        scored_list = [scored_state]
+    elif isinstance(scored_state, list) and len(scored_state) > 0:
+        scored_list = scored_state
+    else:
+        stop(f"In {file_name}, task.scored_state must be a state name or a list of state names from "
+             f"{state_names}.")
+    for name in scored_list:
+        if name not in state_names:
+            stop(f"In {file_name}, task.scored_state has '{name}', which is not one of {state_names}.")
 
 
 # ==========================================================================================================

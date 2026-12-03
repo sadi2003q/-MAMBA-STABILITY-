@@ -86,10 +86,11 @@ never read its numbers.
 │       └── control_pipeline.py   the whole control task: control_system()
 │
 ├── equations/                    ONE FOLDER PER SYSTEM
-│   └── van_der_pol/
-│       ├── equation.py           the physics
-│       ├── config.yaml           knobs: data, model, training, horizons
-│       └── control.yaml          knobs: model predictive control
+│   ├── van_der_pol/
+│   │   ├── equation.py           the physics
+│   │   ├── config.yaml           knobs: data, simulation, model, training, horizons
+│   │   └── control.yaml          knobs: model predictive control
+│   └── four_tank/                the same three files for the four-tank process
 │
 └── results/                      ONE FOLDER PER SYSTEM, ONE FOLDER PER RUN
     └── van_der_pol/
@@ -152,6 +153,15 @@ python run.py --system van_der_pol --task predict --new-test-data yes --test-see
 
 ---
 
+## Systems included
+
+| System | Folder | Simulation | Input signal |
+|---|---|---|---|
+| Van der Pol oscillator | `van_der_pol` | forward Euler, time step 0.1 s | multisine, push ±15 |
+| Four-tank process | `four_tank` | Runge-Kutta 4, 10 substeps, time step 5 s, levels ≥ 0 | step and hold, pumps 0–4 |
+
+Both follow Cevaal, de Jong and Lazar (2026); the settings they do not report are marked in each `config.yaml`.
+
 ## Expected Van der Pol results (seed 0, processor)
 
 These settings reproduce the earlier experiments:
@@ -162,6 +172,13 @@ These settings reproduce the earlier experiments:
 | Model predictive control (`--task control`) | 100 of 100 at rest, tracking error +3% against the true equation, about 82 ms planning per step |
 
 Planning time depends on the machine; the earlier number was measured on the home Ubuntu processor.
+
+## Expected four-tank result (seed 0, processor)
+
+| Test | Earlier result |
+|---|---|
+| Chained error at 50 steps (`--task train`) | 0.0023 (3,368 parameters) |
+| Model predictive control (`--task control`) | first test, no earlier result |
 
 ---
 

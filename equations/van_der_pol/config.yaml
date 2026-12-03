@@ -18,7 +18,8 @@ data:
   input_amplitude:               # ... by at most this much (so push stays between -15 and +15)
     push: 15.0
 
-  input_signal:                  # a "multisine": many sine waves added together
+  input_signal:
+    type: multisine              # many sine waves added together
     lowest_frequency: 0.0049     # hertz
     highest_frequency: 4.88      # hertz (the fastest a time step of 0.1 s can show is 5)
     number_of_waves: 30
@@ -28,6 +29,13 @@ data:
   validation_steps: 10000        # used to pick the best epoch
   test_steps: 10000              # used only for the final test
   data_seed: 12345               # the data is the same for every training seed
+
+# ---------------------------------------------------------------------------------------------------------
+# Simulation of the true system
+# ---------------------------------------------------------------------------------------------------------
+simulation:
+  method: euler                  # forward Euler, as in Cevaal et al.'s Van der Pol set-up
+  substeps: 1                    # one step per time step
 
 # ---------------------------------------------------------------------------------------------------------
 # Model: Tether (3,286 parameters with these sizes)

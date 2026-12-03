@@ -22,7 +22,7 @@ from tether.control.control_visualize import plot_first_start_over_time, plot_pa
 from tether.control.controller import PredictiveController
 from tether.control.predictors import TetherPredictor, TrueEquationPredictor
 from tether.load_equation import load_system
-from tether.make_data import build_dataset, normaliser_from_dictionary
+from tether.make_data import build_dataset, normaliser_from_dictionary, read_simulation_settings
 from tether.model import count_parameters, load_model
 from tether.pipeline import describe_device, find_newest_model, make_run_folder, pick_device
 from tether.report import save_json, show_summary
@@ -193,8 +193,11 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     # ------------------------------------------------------------------
     # Step 4: the two predictors, and the predictor check on test data
     # ------------------------------------------------------------------
+    # how the true system is simulated (Euler or Runge-Kutta, lower limits): the same as in the data
+    simulation = read_simulation_settings(system)
+
     true_predictor = TrueEquationPredictor(system.equation, system.time_step, system.number_of_states(),
-                                           system.number_of_inputs())
+                                           system.number_of_inputs(), simulation)
     tether_predictor = TetherPredictor(model, normaliser, device)
 
     dataset = build_dataset(system, quick=quick, show_progress=True)
@@ -255,7 +258,13 @@ def control_system(system_folder, results_root="results", model_path=None, devic
         tether_predictor, planner, goal_state, state_weights, final_state_weights, input_change_weights,
         input_limits, device, quick)
 
-    scored_index = system.state_names.index(task["scored_state"])
+    # the scored state(s): one name (Van der Pol: position) or a list (four-tank: level 1 and level 2)
+    scored_names = task["scored_state"]
+    if isinstance(scored_names, str):
+        scored_names = [scored_names]
+    scored_indices = []
+    for name in scored_names:
+        scored_indices.append(system.state_names.index(name))
     rest_distance = float(task["rest_distance"])
 
     # ------------------------------------------------------------------
@@ -266,13 +275,13 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     for name, controller in controllers.items():
         bar = progress_bar(steps, CONTROLLER_LABELS[name], "step")
         run = run_closed_loop(controller, system.equation, system.time_step, starts, steps,
-                              system.number_of_inputs(), device, bar=bar)
+                              system.number_of_inputs(), device, simulation=simulation, bar=bar)
         bar.close()
         runs[name] = run
 
         for s in range(number_of_starts):
             metrics = run_metrics(run["states"][s], run["inputs"][s], run["blew_up"][s], goal_state,
-                                  scored_index, system.time_step, rest_distance)
+                                  scored_indices, system.time_step, rest_distance)
             row = {}
             row["controller"] = name
             row["start"] = s
@@ -295,7 +304,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
             continue
         one_start = starts[:1]
         timing_run = run_closed_loop(controller, system.equation, system.time_step, one_start, timing_steps,
-                                     system.number_of_inputs(), device, bar=timing_bar)
+                                     system.number_of_inputs(), device, simulation=simulation, bar=timing_bar)
         planning_seconds[name] = float(np.median(timing_run["plan_seconds"]))
         log.detail(f"{name}: planning time per step for one system, median "
                    f"{planning_seconds[name] * 1000:.1f} ms over {timing_steps} steps")
@@ -348,7 +357,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
         goal_pieces.append(f"{system.state_names[i]} {goal_state[i]:g}")
     goal_text = ", ".join(goal_pieces)
 
-    parts = control_summary_parts(system.name, task["scored_state"], goal_text, number_of_starts,
+    parts = control_summary_parts(system.name, ", ".join(scored_names), goal_text, number_of_starts,
                                   steps * system.time_step, model_path, per_controller, decision, check,
                                   pass_rules, planning_horizon, quick)
     show_summary(parts, run_folder, log)

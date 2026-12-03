@@ -97,6 +97,27 @@ def sqrt(value):
     return np.sqrt(value)
 
 
+def sqrt_of_positive(value):
+    """
+    Square root of max(value, 0): negative values count as 0.
+
+    Use it where a quantity can dip a hair below zero during a calculation, for example a water level
+    inside the four-tank equation (outflow = a x sqrt(2 g level)).
+
+    With PyTorch numbers (inside model predictive control) the value is kept at least 1e-12 instead of 0,
+    because the slope of a square root at exactly 0 is infinite and would break the controller's gradient.
+    The difference is far too small to matter.
+
+    Example
+    -------
+        maths.sqrt_of_positive(4.0)    ->  2.0
+        maths.sqrt_of_positive(-0.1)   ->  0.0
+    """
+    if _is_torch(value):
+        return torch.sqrt(torch.clamp(value, min=1e-12))
+    return np.sqrt(np.maximum(value, 0.0))
+
+
 def tanh(value):
     """
     Hyperbolic tangent of `value` (a smooth S-shaped curve between -1 and 1).

@@ -18,7 +18,7 @@ from tether.make_data import simulate_one_step
 
 
 def run_closed_loop(controller, equation, time_step, starts, steps, number_of_inputs, device,
-                    blow_up_limit=50.0, bar=None):
+                    simulation=None, blow_up_limit=50.0, bar=None):
     """
     Run S systems at the same time, each from its own starting point.
 
@@ -34,6 +34,8 @@ def run_closed_loop(controller, equation, time_step, starts, steps, number_of_in
         Number of control steps.
     number_of_inputs : int
     device : torch.device
+    simulation : dict or None
+        How the real system is simulated (from read_simulation_settings()); None = forward Euler.
     blow_up_limit : float
         A system whose state goes beyond this size counts as "blew up" and is frozen.
     bar : tqdm progress bar or None
@@ -97,7 +99,7 @@ def run_closed_loop(controller, equation, time_step, starts, steps, number_of_in
             for j in range(number_of_inputs):
                 control.append(float(inputs_now[s, j]))
 
-            new_state = simulate_one_step(equation, states[s, t, :], control, time_step)
+            new_state = simulate_one_step(equation, states[s, t, :], control, time_step, simulation)
 
             # did it blow up? (not a number, or far outside the normal range)
             is_finite = bool(np.all(np.isfinite(new_state)))
@@ -127,7 +129,7 @@ def run_closed_loop(controller, equation, time_step, starts, steps, number_of_in
     return result
 
 
-def run_metrics(states, inputs, blew_up, goal_state, scored_index, time_step, rest_distance):
+def run_metrics(states, inputs, blew_up, goal_state, scored_indices, time_step, rest_distance):
     """
     How well ONE run went (one system from one starting point).
 
@@ -137,8 +139,9 @@ def run_metrics(states, inputs, blew_up, goal_state, scored_index, time_step, re
     inputs : NumPy [steps, number_of_inputs]
     blew_up : bool
     goal_state : list of float
-    scored_index : int
-        Which state is scored for "tracking error" (task.scored_state; position for Van der Pol).
+    scored_indices : list of int
+        Which states are scored for "tracking error" (task.scored_state; position for Van der Pol,
+        levels 1 and 2 for the four-tank system).
     time_step : float
     rest_distance : float
         "At rest" = distance to the goal (all states together) below this at the end.
@@ -146,8 +149,8 @@ def run_metrics(states, inputs, blew_up, goal_state, scored_index, time_step, re
     Returns
     -------
     dict with
-        "tracking_error"  sum over time of (scored state - goal)^2    (smaller is better; the "position error")
-        "absolute_error"  sum over time of |scored state - goal|
+        "tracking_error"  sum over time and over the scored states of (state - goal)^2  (smaller is better)
+        "absolute_error"  sum over time and over the scored states of |state - goal|
         "input_energy"    sum over time of input^2                     (how hard the controller worked)
         "final_distance"  distance to the goal at the end (all states)
         "at_rest"         final_distance < rest_distance (and did not blow up)
@@ -161,11 +164,13 @@ def run_metrics(states, inputs, blew_up, goal_state, scored_index, time_step, re
     for i in range(number_of_states):
         errors_per_state.append(states[1:, i] - goal_state[i])
 
-    scored_errors = errors_per_state[scored_index]
-
-    # Step 2: sums over time
-    tracking_error = float(np.sum(scored_errors * scored_errors))
-    absolute_error = float(np.sum(np.abs(scored_errors)))
+    # Step 2: sums over time, added over the scored states
+    tracking_error = 0.0
+    absolute_error = 0.0
+    for index in scored_indices:
+        scored_errors = errors_per_state[index]
+        tracking_error = tracking_error + float(np.sum(scored_errors * scored_errors))
+        absolute_error = absolute_error + float(np.sum(np.abs(scored_errors)))
     input_energy = float(np.sum(inputs * inputs))
 
     # Step 3: distance to the goal at the last step (all states together)

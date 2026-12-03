@@ -35,7 +35,8 @@ class TrueEquationPredictor:
     A controller that uses this predictor is the best we can hope for: any gap between it and the Tether
     controller is caused by Tether's prediction mistakes.
 
-    One step (forward Euler, as in the data):   next state = state + time_step x equation(state, control)
+    One step is simulated exactly like in the data (see simulate_one_step in make_data.py):
+    forward Euler or fourth-order Runge-Kutta, `substeps` small steps, lower limits after each small step.
 
     Parameters
     ----------
@@ -43,6 +44,8 @@ class TrueEquationPredictor:
         equation(state, control) from equation.py. It is called with lists of PyTorch tensors here.
     time_step : float
     number_of_states, number_of_inputs : int
+    simulation : dict or None
+        From read_simulation_settings(). None = forward Euler, one step, no limits.
 
     Example
     -------
@@ -50,12 +53,79 @@ class TrueEquationPredictor:
         future = predictor.predict(torch.zeros(3, 2), torch.zeros(3, 10, 1))    # [3, 10, 2]
     """
 
-    def __init__(self, equation, time_step, number_of_states, number_of_inputs):
+    def __init__(self, equation, time_step, number_of_states, number_of_inputs, simulation=None):
         self.equation = equation
         self.time_step = float(time_step)
         self.number_of_states = int(number_of_states)
         self.number_of_inputs = int(number_of_inputs)
 
+        if simulation is None:
+            simulation = {"method": "euler", "substeps": 1, "lower_limits": [None] * self.number_of_states}
+        self.simulation = simulation
+
+    # ------------------------------------------------------------------------------------------------------
+    def add_scaled(self, base, scale, rates):
+        """
+        base + scale x rates, for every state variable (lists of tensors).
+
+        Example: add_scaled(current, 0.5 * h, k1)  ->  [current[i] + 0.5 h k1[i] for every i]
+        """
+        result = []
+        for i in range(self.number_of_states):
+            result.append(base[i] + scale * rates[i])
+        return result
+
+    def apply_lower_limits(self, state):
+        """Keep every state variable at or above its lower limit (lists of tensors)."""
+        limited = []
+        for i in range(self.number_of_states):
+            limit = self.simulation["lower_limits"][i]
+            if limit is None:
+                limited.append(state[i])
+            else:
+                limited.append(torch.clamp(state[i], min=limit))
+        return limited
+
+    def one_step(self, current, control):
+        """
+        Move every system forward by ONE time step with the true equation.
+
+        Parameters
+        ----------
+        current : list of tensors, one per state variable (each [S])
+        control : list of tensors, one per input (each [S])
+
+        Returns
+        -------
+        list of tensors, one per state variable
+        """
+        substeps = self.simulation["substeps"]
+        small_step = self.time_step / substeps
+
+        for _ in range(substeps):
+            if self.simulation["method"] == "runge_kutta_4":
+                # the four slopes
+                k1 = self.equation(current, control)
+                k2 = self.equation(self.add_scaled(current, 0.5 * small_step, k1), control)
+                k3 = self.equation(self.add_scaled(current, 0.5 * small_step, k2), control)
+                k4 = self.equation(self.add_scaled(current, small_step, k3), control)
+
+                # their weighted average
+                new_state = []
+                for i in range(self.number_of_states):
+                    weighted_sum = k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]
+                    new_state.append(current[i] + small_step / 6.0 * weighted_sum)
+                current = new_state
+            else:
+                # forward Euler
+                rates = self.equation(current, control)
+                current = self.add_scaled(current, small_step, rates)
+
+            current = self.apply_lower_limits(current)
+
+        return current
+
+    # ------------------------------------------------------------------------------------------------------
     def predict(self, x_now, input_plan, correction=None):
         number_of_steps = input_plan.shape[1]
 
@@ -71,16 +141,15 @@ class TrueEquationPredictor:
             for j in range(self.number_of_inputs):
                 control.append(input_plan[:, k, j])
 
-            # Step 3: rates of change from YOUR equation
-            rates = self.equation(current, control)
+            # Step 3: one true step for every state variable
+            new_state = self.one_step(current, control)
 
-            # Step 4: one Euler step for every state variable (+ the correction, if any)
-            new_state = []
-            for i in range(self.number_of_states):
-                value = current[i] + self.time_step * rates[i]
-                if correction is not None:
-                    value = value + correction[:, i]
-                new_state.append(value)
+            # Step 4: + the correction, if any (offset-free control)
+            if correction is not None:
+                corrected = []
+                for i in range(self.number_of_states):
+                    corrected.append(new_state[i] + correction[:, i])
+                new_state = corrected
 
             # Step 5: the new state becomes the current state for the next step
             current = new_state

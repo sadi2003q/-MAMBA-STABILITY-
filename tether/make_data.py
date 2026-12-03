@@ -2,10 +2,11 @@
 Make all the training data automatically from your equation.
 
 What happens, in order:
-    1. Build a wiggly control input for each input (a "multisine": many sine waves added together).
+    1. Build a control input for each input: either a "multisine" (many sine waves added together)
+       or a "step and hold" signal (a random level, held for a random time, then a new level ...).
     2. Pick a random starting state inside data.start_range.
-    3. Simulate the true system, pushed by that input, one time step at a time.
-       One step uses the forward Euler rule:   next state = state + time_step x (rate of change)
+    3. Simulate the true system, pushed by that input, one time step at a time
+       (forward Euler or fourth-order Runge-Kutta, see the `simulation` block of config.yaml).
     4. Do this three times: one long trajectory for training, one for validation, one for testing.
     5. Compute the normalisation numbers (average and spread of every variable) from the TRAINING
        trajectory only, so the model sees numbers of about size 1.
@@ -18,9 +19,9 @@ Words used in this file
     normalised   shifted and scaled:  (value - average) / spread   -> numbers of about size 1
 
 Reproducibility: everything here depends only on data.data_seed, so every training seed sees exactly the
-same data. The order of the random draws is the same as in the earlier experiments (multisine phases for
-each input first, then the starting state; training, then validation, then test), so the Van der Pol
-data is identical to the data behind the earlier results.
+same data. The order of the random draws is the same as in the earlier experiments (the input signal of
+each input first, then the starting state; training, then validation, then test), so the Van der Pol and
+four-tank data are identical to the data behind the earlier results.
 """
 
 import copy
@@ -34,11 +35,117 @@ from tether.console import progress_bar
 # ==========================================================================================================
 # 1. Simulating the true system
 # ==========================================================================================================
-def simulate_one_step(equation, state, control, time_step):
+def read_simulation_settings(system):
     """
-    Move the true system forward by ONE time step (forward Euler).
+    How the true system is simulated, from the `simulation` block of config.yaml.
 
-        next state = state + time_step x equation(state, control)
+    The block is optional. Without it: forward Euler, one step per time step, no lower limits
+    (this is what Van der Pol uses).
+
+        simulation:
+          method: runge_kutta_4       # euler or runge_kutta_4
+          substeps: 10                # small steps inside one time step
+          lower_limits:               # optional: a state never goes below this (for example a water level >= 0)
+            level_1: 0.0
+
+    Parameters
+    ----------
+    system : System
+
+    Returns
+    -------
+    dict with
+        "method"        "euler" or "runge_kutta_4"
+        "substeps"      int
+        "lower_limits"  list (one entry per state, None = no limit for that state)
+
+    Example
+    -------
+        simulation = read_simulation_settings(system)
+        print(simulation["method"])     # "euler" for Van der Pol
+    """
+    block = system.settings.get("simulation")
+    if block is None:
+        block = {}
+
+    # Step 1: method and number of small steps
+    method = str(block.get("method", "euler"))
+    substeps = int(block.get("substeps", 1))
+
+    # Step 2: one lower limit per state (None where there is no limit)
+    limits_block = block.get("lower_limits")
+    if limits_block is None:
+        limits_block = {}
+
+    lower_limits = []
+    for name in system.state_names:
+        if name in limits_block:
+            lower_limits.append(float(limits_block[name]))
+        else:
+            lower_limits.append(None)
+
+    settings = {}
+    settings["method"] = method
+    settings["substeps"] = substeps
+    settings["lower_limits"] = lower_limits
+    return settings
+
+
+def apply_lower_limits(state, lower_limits):
+    """
+    Keep every state at or above its lower limit (NumPy). States without a limit are not changed.
+
+    Parameters
+    ----------
+    state : NumPy array [number_of_states]
+    lower_limits : list (None = no limit)
+
+    Returns
+    -------
+    NumPy array [number_of_states]
+    """
+    limited = state.copy()
+    for i in range(len(lower_limits)):
+        if lower_limits[i] is not None:
+            limited[i] = np.maximum(limited[i], lower_limits[i])
+    return limited
+
+
+def rates_of_change(equation, state, control):
+    """
+    Call the user's equation and return the rates of change as a NumPy array.
+
+    Parameters
+    ----------
+    equation : function
+    state : NumPy array [number_of_states]
+    control : list of float
+
+    Returns
+    -------
+    NumPy array [number_of_states]
+    """
+    rates = equation(state, control)
+    return np.array(rates, dtype=float)
+
+
+def simulate_one_step(equation, state, control, time_step, simulation=None):
+    """
+    Move the true system forward by ONE time step.
+
+    The control input is held constant during the whole time step. The time step is split into
+    `substeps` small steps of size h = time_step / substeps. One small step is:
+
+        forward Euler:      next = state + h x rate(state)
+
+        Runge-Kutta 4:      k1 = rate(state)
+                            k2 = rate(state + h/2 x k1)
+                            k3 = rate(state + h/2 x k2)
+                            k4 = rate(state + h x k3)
+                            next = state + h/6 x (k1 + 2 k2 + 2 k3 + k4)
+                            (more accurate: it looks at the slope four times per small step)
+
+    After every small step the lower limits are applied (if any).
 
     Parameters
     ----------
@@ -50,6 +157,8 @@ def simulate_one_step(equation, state, control, time_step):
         The control input applied during this step.
     time_step : float
         Seconds between two steps.
+    simulation : dict or None
+        From read_simulation_settings(). None = forward Euler, one step, no limits.
 
     Returns
     -------
@@ -60,19 +169,37 @@ def simulate_one_step(equation, state, control, time_step):
     -------
         next_state = simulate_one_step(equation, np.array([1.0, 0.0]), [0.0], 0.1)
     """
-    # Step 1: how fast every state variable changes right now
-    rates = equation(state, control)
+    if simulation is None:
+        simulation = {"method": "euler", "substeps": 1, "lower_limits": [None] * len(state)}
 
-    # Step 2: turn the list of rates into a NumPy array
-    rates = np.array(rates, dtype=float)
+    substeps = simulation["substeps"]
+    small_step = time_step / substeps
+    current = state
 
-    # Step 3: one Euler step
-    next_state = state + time_step * rates
+    for _ in range(substeps):
+        if simulation["method"] == "runge_kutta_4":
+            # the four slopes
+            k1 = rates_of_change(equation, current, control)
+            k2 = rates_of_change(equation, current + 0.5 * small_step * k1, control)
+            k3 = rates_of_change(equation, current + 0.5 * small_step * k2, control)
+            k4 = rates_of_change(equation, current + small_step * k3, control)
 
-    return next_state
+            # their weighted average
+            weighted_sum = k1 + 2 * k2 + 2 * k3 + k4
+            current = current + small_step / 6.0 * weighted_sum
+        else:
+            # forward Euler
+            rates = rates_of_change(equation, current, control)
+            current = current + small_step * rates
+
+        # keep every state above its lower limit
+        if any(limit is not None for limit in simulation["lower_limits"]):
+            current = apply_lower_limits(current, simulation["lower_limits"])
+
+    return current
 
 
-def simulate_trajectory(equation, start_state, inputs, time_step):
+def simulate_trajectory(equation, start_state, inputs, time_step, simulation=None):
     """
     Simulate the true system for many steps.
 
@@ -86,6 +213,8 @@ def simulate_trajectory(equation, start_state, inputs, time_step):
         The control input for every step.
     time_step : float
         Seconds between two steps.
+    simulation : dict or None
+        From read_simulation_settings().
 
     Returns
     -------
@@ -112,7 +241,7 @@ def simulate_trajectory(equation, start_state, inputs, time_step):
             control.append(inputs[k, j])
 
         # 2b: move one step
-        states[k + 1] = simulate_one_step(equation, states[k], control, time_step)
+        states[k + 1] = simulate_one_step(equation, states[k], control, time_step, simulation)
 
         # 2c: stop with a clear message if the simulation blew up
         all_finite = np.all(np.isfinite(states[k + 1]))
@@ -195,11 +324,55 @@ def multisine(number_of_steps, time_step, lowest_frequency, highest_frequency, n
     return signal
 
 
+def step_and_hold(number_of_steps, low, high, hold_min, hold_max, rng):
+    """
+    Build one "step and hold" input signal: pick a random level, hold it for a random number of steps,
+    then pick a new level, and so on (like a pump that is switched to a new flow now and then).
+
+    Parameters
+    ----------
+    number_of_steps : int
+        Length of the signal.
+    low, high : float
+        Every level is drawn evenly between low and high.
+    hold_min, hold_max : int
+        Every level is held for between hold_min and hold_max steps (both included).
+    rng : numpy.random.Generator
+
+    Returns
+    -------
+    NumPy array, shape [number_of_steps]
+
+    Example
+    -------
+        rng = np.random.default_rng(0)
+        signal = step_and_hold(1000, 0.0, 4.0, 10, 60, rng)
+    """
+    signal = np.empty(number_of_steps)
+
+    step = 0
+    while step < number_of_steps:
+        # Step 1: how long this level is held (keep this draw BEFORE the level: same order as the earlier code)
+        hold = int(rng.integers(hold_min, hold_max + 1))
+
+        # Step 2: the level
+        level = rng.uniform(low, high)
+
+        # Step 3: fill it in (the last piece may be cut short at the end of the signal)
+        signal[step:step + hold] = level
+        step = step + hold
+
+    return signal
+
+
 def make_inputs(system, number_of_steps, rng):
     """
-    Build the control input for every input of the system.
+    Build the control input for every input of the system, one input after another.
 
-    Each input gets its own multisine:   input = input_centre + multisine with input_amplitude.
+    data.input_signal.type decides the kind of signal:
+        multisine       input = input_centre + multisine that swings by input_amplitude
+        step_and_hold   input = random levels between input_centre - input_amplitude and
+                                input_centre + input_amplitude, each held for hold_min .. hold_max steps
 
     Parameters
     ----------
@@ -214,6 +387,7 @@ def make_inputs(system, number_of_steps, rng):
     """
     data_settings = system.settings["data"]
     signal_settings = data_settings["input_signal"]
+    signal_type = signal_settings.get("type", "multisine")
 
     columns = []
     for name in system.input_names:
@@ -221,23 +395,35 @@ def make_inputs(system, number_of_steps, rng):
         centre = float(data_settings["input_centre"][name])
         amplitude = float(data_settings["input_amplitude"][name])
 
-        # Step 2: the wiggly part
-        wiggle = multisine(
-            number_of_steps,
-            system.time_step,
-            float(signal_settings["lowest_frequency"]),
-            float(signal_settings["highest_frequency"]),
-            int(signal_settings["number_of_waves"]),
-            amplitude,
-            rng,
-            signal_settings.get("spacing", "linear"),
-        )
+        if signal_type == "step_and_hold":
+            # Step 2a: random levels between centre - amplitude and centre + amplitude
+            low = centre - amplitude
+            high = centre + amplitude
+            one_input = step_and_hold(
+                number_of_steps,
+                low,
+                high,
+                int(signal_settings["hold_min"]),
+                int(signal_settings["hold_max"]),
+                rng,
+            )
+        else:
+            # Step 2b: the wiggly multisine, moved to its centre
+            wiggle = multisine(
+                number_of_steps,
+                system.time_step,
+                float(signal_settings["lowest_frequency"]),
+                float(signal_settings["highest_frequency"]),
+                int(signal_settings["number_of_waves"]),
+                amplitude,
+                rng,
+                signal_settings.get("spacing", "linear"),
+            )
+            one_input = centre + wiggle
 
-        # Step 3: move it to its centre
-        one_input = centre + wiggle
         columns.append(one_input)
 
-    # Step 4: one column per input
+    # Step 3: one column per input
     inputs = np.stack(columns, axis=1)
     return inputs
 
@@ -271,7 +457,8 @@ def make_one_trajectory(system, number_of_steps, rng):
     start_state = rng.uniform(low, high)
 
     # Step 3: simulate
-    states = simulate_trajectory(system.equation, start_state, inputs, system.time_step)
+    simulation = read_simulation_settings(system)
+    states = simulate_trajectory(system.equation, start_state, inputs, system.time_step, simulation)
 
     return states, inputs
 
