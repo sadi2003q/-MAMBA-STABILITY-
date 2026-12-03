@@ -18,14 +18,14 @@ Example (inside an equation.py file)
     def equation(state, control):
         angle = state[0]
         speed = state[1]
-        push = control[0]
+        torque = control[0]
 
         d_angle = speed
-        d_speed = -9.81 * maths.sin(angle) + push
+        d_speed = -9.81 * maths.sin(angle) + torque
 
         return [d_angle, d_speed]
 
-Van der Pol needs none of these, because it only uses + - and *.
+An equation that only uses + - * / ** needs none of these.
 """
 
 import numpy as np
@@ -101,8 +101,8 @@ def sqrt_of_positive(value):
     """
     Square root of max(value, 0): negative values count as 0.
 
-    Use it where a quantity can dip a hair below zero during a calculation, for example a water level
-    inside the four-tank equation (outflow = a x sqrt(2 g level)).
+    Use it where a quantity can dip a hair below zero during a calculation, for example a liquid level
+    inside an outflow law (outflow = a x sqrt(2 g level)).
 
     With PyTorch numbers (inside model predictive control) the value is kept at least 1e-12 instead of 0,
     because the slope of a square root at exactly 0 is infinite and would break the controller's gradient.

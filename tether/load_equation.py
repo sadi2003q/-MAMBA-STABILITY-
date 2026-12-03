@@ -1,7 +1,7 @@
 """
 Read one system folder and check it.
 
-A system folder (for example equations/van_der_pol/) holds three files:
+A system folder (for example equations/my_system/) holds three files:
 
     equation.py    the physics: state names, input names and the equation function
     config.yaml    every knob for making data, the model, training and testing
@@ -15,9 +15,9 @@ Example
 -------
     from tether.load_equation import load_system
 
-    system = load_system("equations/van_der_pol")
-    print(system.state_names)      # ['position', 'velocity']
-    print(system.input_names)      # ['push']
+    system = load_system("equations/my_system")
+    print(system.state_names)      # for example ['angle', 'speed']
+    print(system.input_names)      # for example ['torque']
     print(system.time_step)        # 0.1
 """
 
@@ -27,6 +27,8 @@ from pathlib import Path
 
 import yaml
 
+from tether.input_signals import SIGNAL_TYPES
+
 
 class System:
     """
@@ -35,7 +37,7 @@ class System:
     Attributes
     ----------
     name : str
-        Name of the system folder, for example "van_der_pol".
+        Name of the system folder, for example "my_system".
     folder : Path
         The system folder.
     state_names : list of str
@@ -50,9 +52,11 @@ class System:
         Everything in control.yaml (None if the file does not exist).
     time_step : float
         Seconds between two steps (from config.yaml, data.time_step).
+    module : module or None
+        The loaded equation.py itself (used to find an optional custom input-signal function).
     """
 
-    def __init__(self, name, folder, state_names, input_names, equation, settings, control_settings):
+    def __init__(self, name, folder, state_names, input_names, equation, settings, control_settings, module=None):
         self.name = name
         self.folder = folder
         self.state_names = state_names
@@ -61,13 +65,14 @@ class System:
         self.settings = settings
         self.control_settings = control_settings
         self.time_step = float(settings["data"]["time_step"])
+        self.module = module
 
     def number_of_states(self):
-        """How many state variables the system has (for Van der Pol: 2)."""
+        """How many state variables the system has (the length of state_names)."""
         return len(self.state_names)
 
     def number_of_inputs(self):
-        """How many control inputs the system has (for Van der Pol: 1)."""
+        """How many control inputs the system has (the length of input_names)."""
         return len(self.input_names)
 
 
@@ -90,7 +95,7 @@ def load_yaml_file(path):
 
     Example
     -------
-        settings = load_yaml_file("equations/van_der_pol/config.yaml")
+        settings = load_yaml_file("equations/my_system/config.yaml")
         print(settings["training"]["epochs"])     # 80
     """
     with open(path) as file:
@@ -157,7 +162,7 @@ def check_list_of_names(value, what, file_name):
         The file it came from (used in the error message).
     """
     if not isinstance(value, list):
-        stop(f"In {file_name}, '{what}' must be a list, for example {what} = [\"position\", \"velocity\"].")
+        stop(f"In {file_name}, '{what}' must be a list, for example {what} = [\"angle\", \"speed\"].")
 
     if len(value) == 0:
         stop(f"In {file_name}, '{what}' is empty. Give at least one name.")
@@ -171,14 +176,14 @@ def check_every_name_present(names, settings_part, setting_name, file_name):
     """
     Check that a settings block has exactly one entry for every name.
 
-    Example: data.start_range must have a range for "position" AND for "velocity".
+    Example: data.start_range must have a range for "angle" AND for "speed".
 
     Parameters
     ----------
     names : list of str
         The names that must appear (state names or input names).
     settings_part : dict
-        The block from the YAML file, for example {"position": [-2.5, 2.5], "velocity": [-2.0, 2.0]}.
+        The block from the YAML file, for example {"angle": [-1.0, 1.0], "speed": [-2.0, 2.0]}.
     setting_name : str
         Name of the block, for the error message.
     file_name : str
@@ -241,7 +246,7 @@ def check_equation_runs(equation, state_names, input_names, settings):
 
     # Step 4: check the answer
     if not isinstance(rates, (list, tuple)):
-        stop("equation(state, control) must return a list, for example  return [d_position, d_velocity]")
+        stop("equation(state, control) must return a list, for example  return [d_angle, d_speed]")
 
     if len(rates) != len(state_names):
         stop(f"equation(state, control) returned {len(rates)} values, but state_names has "
@@ -269,7 +274,7 @@ def check_config(settings, state_names, input_names):
     # Step 1: the four main blocks
     for block in ["data", "model", "training", "prediction"]:
         if block not in settings:
-            stop(f"{file_name} has no '{block}:' block. Copy it from equations/van_der_pol/config.yaml.")
+            stop(f"{file_name} has no '{block}:' block. Copy it from an example system's config.yaml in equations/.")
 
     data_settings = settings["data"]
 
@@ -279,15 +284,13 @@ def check_config(settings, state_names, input_names):
     check_every_name_present(input_names, data_settings.get("input_amplitude"), "data.input_amplitude",
                              file_name)
 
-    # Step 2b: the input signal type
-    signal_settings = data_settings.get("input_signal", {})
+    # Step 2b: the input signal type (its knobs are optional: every type has defaults)
+    signal_settings = data_settings.get("input_signal")
+    if not isinstance(signal_settings, dict):
+        stop(f"{file_name} needs a data.input_signal block, for example\n    input_signal:\n      type: multisine")
     signal_type = signal_settings.get("type", "multisine")
-    if signal_type not in ["multisine", "step_and_hold"]:
-        stop(f"In {file_name}, data.input_signal.type must be multisine or step_and_hold (found '{signal_type}').")
-    if signal_type == "step_and_hold":
-        for key in ["hold_min", "hold_max"]:
-            if key not in signal_settings:
-                stop(f"In {file_name}, data.input_signal needs '{key}' for the step_and_hold signal.")
+    if signal_type not in SIGNAL_TYPES:
+        stop(f"In {file_name}, data.input_signal.type must be one of {SIGNAL_TYPES} (found '{signal_type}').")
 
     # Step 2c: the optional simulation block
     simulation = settings.get("simulation")
@@ -300,7 +303,7 @@ def check_config(settings, state_names, input_names):
         limits = simulation.get("lower_limits")
         if limits is not None:
             if not isinstance(limits, dict):
-                stop(f"In {file_name}, simulation.lower_limits must list state names, for example  level_1: 0.0")
+                stop(f"In {file_name}, simulation.lower_limits must list state names, for example  some_state: 0.0")
             for key in limits:
                 if key not in state_names:
                     stop(f"In {file_name}, simulation.lower_limits has '{key}', which is not one of {state_names}.")
@@ -351,7 +354,7 @@ def check_control_file(control_settings, state_names, input_names):
 
     for block in ["task", "planner", "pass_rules"]:
         if block not in control_settings:
-            stop(f"{file_name} has no '{block}:' block. Copy it from equations/van_der_pol/control.yaml.")
+            stop(f"{file_name} has no '{block}:' block. Copy it from an example system's control.yaml in equations/.")
 
     task = control_settings["task"]
     planner = control_settings["planner"]
@@ -389,7 +392,7 @@ def load_system(folder):
     Parameters
     ----------
     folder : str or Path
-        The system folder, for example "equations/van_der_pol".
+        The system folder, for example "equations/my_system".
 
     Returns
     -------
@@ -398,9 +401,9 @@ def load_system(folder):
 
     Example
     -------
-        system = load_system("equations/van_der_pol")
+        system = load_system("equations/my_system")
         rates = system.equation([1.0, 0.0], [0.0])
-        print(rates)       # rates of change of position and velocity
+        print(rates)       # one rate of change per state
     """
     folder = Path(folder).resolve()
 
@@ -460,6 +463,7 @@ def load_system(folder):
         equation=equation,
         settings=settings,
         control_settings=control_settings,
+        module=module,
     )
 
     return system

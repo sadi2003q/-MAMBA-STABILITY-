@@ -156,9 +156,9 @@ def control_summary_parts(system_name, scored_state, goal_text, number_of_starts
     ----------
     system_name : str
     scored_state : str
-        Name(s) of the scored state(s), for example "position" or "level_1, level_2".
+        Name(s) of the scored state(s), for example "angle" or "angle, speed".
     goal_text : str
-        The goal, for example "position 0, velocity 0".
+        The goal, for example "angle 0, speed 0".
     number_of_starts : int
     seconds_per_run : float
     model_path : Path

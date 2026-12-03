@@ -2,8 +2,8 @@
 Make all the training data automatically from your equation.
 
 What happens, in order:
-    1. Build a control input for each input: either a "multisine" (many sine waves added together)
-       or a "step and hold" signal (a random level, held for a random time, then a new level ...).
+    1. Build an input signal for each input (see input_signals.py: multisine, step and hold, binary
+       switching, chirp, random each step, or your own custom function).
     2. Pick a random starting state inside data.start_range.
     3. Simulate the true system, pushed by that input, one time step at a time
        (forward Euler or fourth-order Runge-Kutta, see the `simulation` block of config.yaml).
@@ -19,9 +19,8 @@ Words used in this file
     normalised   shifted and scaled:  (value - average) / spread   -> numbers of about size 1
 
 Reproducibility: everything here depends only on data.data_seed, so every training seed sees exactly the
-same data. The order of the random draws is the same as in the earlier experiments (the input signal of
-each input first, then the starting state; training, then validation, then test), so the Van der Pol and
-four-tank data are identical to the data behind the earlier results.
+same data. The order of the random draws is: the input signal of each input first, then the starting state;
+training, then validation, then test. Keep this order: it makes data from earlier experiments reproducible.
 """
 
 import copy
@@ -30,6 +29,7 @@ import numpy as np
 import torch
 
 from tether.console import progress_bar
+from tether.input_signals import make_inputs
 
 
 # ==========================================================================================================
@@ -39,14 +39,13 @@ def read_simulation_settings(system):
     """
     How the true system is simulated, from the `simulation` block of config.yaml.
 
-    The block is optional. Without it: forward Euler, one step per time step, no lower limits
-    (this is what Van der Pol uses).
+    The block is optional. Without it: forward Euler, one step per time step, no lower limits.
 
         simulation:
           method: runge_kutta_4       # euler or runge_kutta_4
           substeps: 10                # small steps inside one time step
-          lower_limits:               # optional: a state never goes below this (for example a water level >= 0)
-            level_1: 0.0
+          lower_limits:               # optional: a state never goes below this (for example a quantity >= 0)
+            some_state: 0.0
 
     Parameters
     ----------
@@ -62,7 +61,7 @@ def read_simulation_settings(system):
     Example
     -------
         simulation = read_simulation_settings(system)
-        print(simulation["method"])     # "euler" for Van der Pol
+        print(simulation["method"])     # "euler" when config.yaml has no simulation block
     """
     block = system.settings.get("simulation")
     if block is None:
@@ -255,179 +254,8 @@ def simulate_trajectory(equation, start_state, inputs, time_step, simulation=Non
 
 
 # ==========================================================================================================
-# 2. The wiggly control input (multisine)
+# 2. One long trajectory (the input signals themselves are in input_signals.py)
 # ==========================================================================================================
-def multisine(number_of_steps, time_step, lowest_frequency, highest_frequency, number_of_waves, amplitude,
-              rng, spacing="linear"):
-    """
-    Build one control input signal by adding several sine waves together.
-
-    Parameters
-    ----------
-    number_of_steps : int
-        Length of the signal.
-    time_step : float
-        Seconds between two steps.
-    lowest_frequency, highest_frequency : float
-        Frequencies (hertz) of the slowest and the fastest wave.
-    number_of_waves : int
-        How many sine waves are added together.
-    amplitude : float
-        The largest size the final signal reaches (it swings between -amplitude and +amplitude).
-    rng : numpy.random.Generator
-        Seeded random generator (gives every wave a random starting angle).
-    spacing : str
-        "linear" = equal gaps between the frequencies, "log" = equal ratios.
-
-    Returns
-    -------
-    NumPy array, shape [number_of_steps]
-
-    Example
-    -------
-        rng = np.random.default_rng(0)
-        signal = multisine(1000, 0.1, 0.005, 4.88, 30, 15.0, rng)
-        print(np.max(np.abs(signal)))     # 15.0
-    """
-    # Step 1: the time points 0, dt, 2 dt, ...
-    step_numbers = np.arange(number_of_steps)
-    times = step_numbers * time_step
-
-    # Step 2: the frequency of each wave
-    if spacing == "linear":
-        frequencies = np.linspace(lowest_frequency, highest_frequency, number_of_waves)
-    elif spacing == "log":
-        frequencies = np.geomspace(lowest_frequency, highest_frequency, number_of_waves)
-    else:
-        raise ValueError(f"Unknown spacing '{spacing}'. Use 'linear' or 'log'.")
-
-    # Step 3: a random starting angle for each wave (all drawn at once: keeps the earlier data identical)
-    phases = rng.uniform(0.0, 2.0 * np.pi, number_of_waves)
-
-    # Step 4: make each wave
-    all_waves = []
-    for i in range(number_of_waves):
-        angle = 2.0 * np.pi * frequencies[i] * times + phases[i]
-        one_wave = np.sin(angle)
-        all_waves.append(one_wave)
-
-    # Step 5: add the waves together, row by row
-    # (np.sum over a table adds in the same order as the earlier code, so the numbers are bit-for-bit equal)
-    wave_table = np.stack(all_waves, axis=1)
-    signal = np.sum(wave_table, axis=1)
-
-    # Step 6: rescale so the largest size is exactly `amplitude`
-    largest_value = np.max(np.abs(signal))
-    signal = signal / largest_value
-    signal = signal * amplitude
-
-    return signal
-
-
-def step_and_hold(number_of_steps, low, high, hold_min, hold_max, rng):
-    """
-    Build one "step and hold" input signal: pick a random level, hold it for a random number of steps,
-    then pick a new level, and so on (like a pump that is switched to a new flow now and then).
-
-    Parameters
-    ----------
-    number_of_steps : int
-        Length of the signal.
-    low, high : float
-        Every level is drawn evenly between low and high.
-    hold_min, hold_max : int
-        Every level is held for between hold_min and hold_max steps (both included).
-    rng : numpy.random.Generator
-
-    Returns
-    -------
-    NumPy array, shape [number_of_steps]
-
-    Example
-    -------
-        rng = np.random.default_rng(0)
-        signal = step_and_hold(1000, 0.0, 4.0, 10, 60, rng)
-    """
-    signal = np.empty(number_of_steps)
-
-    step = 0
-    while step < number_of_steps:
-        # Step 1: how long this level is held (keep this draw BEFORE the level: same order as the earlier code)
-        hold = int(rng.integers(hold_min, hold_max + 1))
-
-        # Step 2: the level
-        level = rng.uniform(low, high)
-
-        # Step 3: fill it in (the last piece may be cut short at the end of the signal)
-        signal[step:step + hold] = level
-        step = step + hold
-
-    return signal
-
-
-def make_inputs(system, number_of_steps, rng):
-    """
-    Build the control input for every input of the system, one input after another.
-
-    data.input_signal.type decides the kind of signal:
-        multisine       input = input_centre + multisine that swings by input_amplitude
-        step_and_hold   input = random levels between input_centre - input_amplitude and
-                                input_centre + input_amplitude, each held for hold_min .. hold_max steps
-
-    Parameters
-    ----------
-    system : System
-        From load_system().
-    number_of_steps : int
-    rng : numpy.random.Generator
-
-    Returns
-    -------
-    NumPy array, shape [number_of_steps, number_of_inputs]
-    """
-    data_settings = system.settings["data"]
-    signal_settings = data_settings["input_signal"]
-    signal_type = signal_settings.get("type", "multisine")
-
-    columns = []
-    for name in system.input_names:
-        # Step 1: the settings for this input
-        centre = float(data_settings["input_centre"][name])
-        amplitude = float(data_settings["input_amplitude"][name])
-
-        if signal_type == "step_and_hold":
-            # Step 2a: random levels between centre - amplitude and centre + amplitude
-            low = centre - amplitude
-            high = centre + amplitude
-            one_input = step_and_hold(
-                number_of_steps,
-                low,
-                high,
-                int(signal_settings["hold_min"]),
-                int(signal_settings["hold_max"]),
-                rng,
-            )
-        else:
-            # Step 2b: the wiggly multisine, moved to its centre
-            wiggle = multisine(
-                number_of_steps,
-                system.time_step,
-                float(signal_settings["lowest_frequency"]),
-                float(signal_settings["highest_frequency"]),
-                int(signal_settings["number_of_waves"]),
-                amplitude,
-                rng,
-                signal_settings.get("spacing", "linear"),
-            )
-            one_input = centre + wiggle
-
-        columns.append(one_input)
-
-    # Step 3: one column per input
-    inputs = np.stack(columns, axis=1)
-    return inputs
-
-
 def make_one_trajectory(system, number_of_steps, rng):
     """
     Make ONE long simulated trajectory.
@@ -630,7 +458,7 @@ def build_dataset(system, quick=False, show_progress=False):
     Example
     -------
         dataset = build_dataset(system)
-        print(dataset["train_states"].shape)     # (7989, 61, 2) for Van der Pol
+        print(dataset["train_states"].shape)     # [windows, context_steps + horizon_final + 1, states]
     """
     data_settings = system.settings["data"]
     training_settings = system.settings["training"]
@@ -731,6 +559,8 @@ def make_new_test_trajectory(system, new_test_settings):
             steps            (optional) its length; default = data.test_steps
             start_range      (optional) new start ranges, one per state; default = the training ranges
             input_amplitude  (optional) new input amplitudes, one per input; default = the training ones
+            input_signal     (optional) another input signal type, for example chirp; default = the training one
+                             (set from the command line with --input-signal)
 
     Returns
     -------
@@ -751,6 +581,10 @@ def make_new_test_trajectory(system, new_test_settings):
         data_settings["start_range"] = new_test_settings["start_range"]
     if new_test_settings.get("input_amplitude") is not None:
         data_settings["input_amplitude"] = new_test_settings["input_amplitude"]
+
+    # Step 2b: the optional other input signal type (its knobs: from the data.input_signal block, or defaults)
+    if new_test_settings.get("input_signal") is not None:
+        data_settings["input_signal"]["type"] = str(new_test_settings["input_signal"])
 
     # Step 3: the length
     if new_test_settings.get("steps") is not None:
@@ -782,7 +616,7 @@ def describe_test_data(system, new_test_settings):
 
     Example
     -------
-        "Test data: NEW trajectory, seed 777, start range position [-3.5, 3.5], velocity [-2.0, 2.0]"
+        "Test data: NEW trajectory, seed 777, input signal chirp (training: multisine)"
     """
     data_settings = system.settings["data"]
 
@@ -806,5 +640,10 @@ def describe_test_data(system, new_test_settings):
         for name in system.input_names:
             amplitude_texts.append(f"{name} ±{new_amplitudes[name]}")
         pieces.append("input amplitude " + ", ".join(amplitude_texts) + " (training: different)")
+
+    training_signal = data_settings["input_signal"].get("type", "multisine")
+    new_signal = new_test_settings.get("input_signal")
+    if new_signal is not None and new_signal != training_signal:
+        pieces.append(f"input signal {new_signal} (training: {training_signal})")
 
     return ", ".join(pieces)

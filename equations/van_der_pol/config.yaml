@@ -18,12 +18,29 @@ data:
   input_amplitude:               # ... by at most this much (so push stays between -15 and +15)
     push: 15.0
 
-  input_signal:
-    type: multisine              # many sine waves added together
-    lowest_frequency: 0.0049     # hertz
-    highest_frequency: 4.88      # hertz (the fastest a time step of 0.1 s can show is 5)
-    number_of_waves: 30
-    spacing: linear              # linear = equal gaps between frequencies
+  input_signal:                  # the made-up input used to CREATE the training data
+    type: multisine              # multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
+                                 # (can be changed for one run with --input-signal)
+
+    # The knobs of every type. Only the chosen type's knobs are used; all are optional (defaults exist).
+    multisine:                   # many sine waves added together   <- USED (reproduces the earlier results)
+      lowest_frequency: 0.0049   # hertz
+      highest_frequency: 4.88    # hertz (the fastest a time step of 0.1 s can show is 5)
+      number_of_waves: 30
+      spacing: linear            # linear = equal gaps between frequencies
+    step_and_hold:               # a random level, held for hold_min .. hold_max steps, then a jump
+      hold_min: 10
+      hold_max: 60
+    binary_switching:            # jumps between only the lowest and the highest value
+      hold_min: 10
+      hold_max: 60
+    chirp:                       # one sine wave that gets steadily faster, sweep after sweep
+      start_frequency: 0.02      # hertz
+      end_frequency: 4.0         # hertz
+      sweep_steps: 1000          # steps per sweep (100 s)
+    random_each_step: {}         # a new random value every step (no knobs)
+    custom:                      # your own function in equation.py
+      function: make_input_signal
 
   training_steps: 40000          # length of the training trajectory
   validation_steps: 10000        # used to pick the best epoch
@@ -95,6 +112,7 @@ prediction:
       velocity: [-2.0, 2.0]
     input_amplitude:
       push: 15.0
+    input_signal: null           # null = the training signal; or a type such as chirp (also --input-signal)
 
 # ---------------------------------------------------------------------------------------------------------
 # Device: cpu (processor) to compare with the earlier results; cuda for an NVIDIA graphics card

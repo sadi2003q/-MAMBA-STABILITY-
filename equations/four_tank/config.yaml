@@ -29,10 +29,29 @@ data:
     pump_1: 2.0
     pump_2: 2.0
 
-  input_signal:
-    type: step_and_hold          # a pump flow is held for a while, then jumps to a new random flow
-    hold_min: 10                 # samples (50 s)
-    hold_max: 60                 # samples (300 s)
+  input_signal:                  # the made-up input used to CREATE the training data
+    type: step_and_hold          # multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
+                                 # (can be changed for one run with --input-signal)
+
+    # The knobs of every type. Only the chosen type's knobs are used; all are optional (defaults exist).
+    multisine:                   # many sine waves added together
+      lowest_frequency: 0.0002   # hertz
+      highest_frequency: 0.098   # hertz (the fastest a time step of 5 s can show is 0.1)
+      number_of_waves: 30
+      spacing: linear
+    step_and_hold:               # a pump flow held for a while, then a jump   <- USED (reproduces the archive)
+      hold_min: 10               # samples (50 s)
+      hold_max: 60               # samples (300 s)
+    binary_switching:            # pump flow jumps between only 0 and 4
+      hold_min: 10
+      hold_max: 60
+    chirp:                       # one sine wave that gets steadily faster, sweep after sweep
+      start_frequency: 0.0002    # hertz
+      end_frequency: 0.01        # hertz
+      sweep_steps: 500           # steps per sweep (2,500 s)
+    random_each_step: {}         # a new random flow every sample (no knobs)
+    custom:                      # your own function in equation.py
+      function: make_input_signal
 
   training_steps: 40000          # Cevaal et al. used 80,000
   validation_steps: 10000
@@ -108,5 +127,6 @@ prediction:
     input_amplitude:
       pump_1: 2.0
       pump_2: 2.0
+    input_signal: null           # null = the training signal; or a type such as chirp (also --input-signal)
 
 device: cpu

@@ -32,6 +32,10 @@ Options
     --new-test-data yes (predict only) yes = test on a BRAND-NEW trajectory, no = the usual test trajectory.
                         Default: `use` in prediction.new_test_data of config.yaml
     --test-seed 778     (predict only) seed of the brand-new trajectory. Default: `seed` in config.yaml
+    --input-signal TYPE multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
+                        train: the input signal of the training data.
+                        predict (with --new-test-data yes): the input signal of the brand-new trajectory.
+                        Default: data.input_signal.type in config.yaml
 
 Example: test the newest model on three brand-new trajectories, one after another:
 
@@ -57,6 +61,7 @@ REPOSITORY = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPOSITORY))
 
 from tether.control.control_pipeline import control_system  # noqa: E402
+from tether.input_signals import SIGNAL_TYPES  # noqa: E402
 from tether.pipeline import predict_system, train_system  # noqa: E402
 
 
@@ -90,6 +95,9 @@ def read_command_line():
                         help="predict only: yes = test on a brand-new trajectory (default: from config.yaml)")
     parser.add_argument("--test-seed", type=int, default=None,
                         help="predict only: seed of the brand-new trajectory (default: from config.yaml)")
+    parser.add_argument("--input-signal", default=None, choices=SIGNAL_TYPES,
+                        help="train: input signal of the training data; predict with --new-test-data yes: "
+                             "input signal of the brand-new trajectory (default: from config.yaml)")
     return parser.parse_args()
 
 
@@ -114,14 +122,20 @@ def main():
         if options.new_test_data is not None or options.test_seed is not None:
             print("Note: --new-test-data and --test-seed are used by --task predict only; ignored here.")
 
+    # Step 2c: control makes no training data, so it has no input signal
+    if options.task == "control" and options.input_signal is not None:
+        print("Note: --input-signal is used by --task train and --task predict only; ignored here.")
+
     # Step 3: run the chosen task
     if options.task == "train":
-        train_system(system_folder, results_root=results_root, device_name=options.device, quick=options.quick)
+        train_system(system_folder, results_root=results_root, device_name=options.device, quick=options.quick,
+                     input_signal=options.input_signal)
 
     if options.task == "predict":
         predict_system(system_folder, results_root=results_root, model_path=options.model,
                        device_name=options.device, quick=options.quick,
-                       new_test_data=options.new_test_data, test_seed=options.test_seed)
+                       new_test_data=options.new_test_data, test_seed=options.test_seed,
+                       input_signal=options.input_signal)
 
     if options.task == "control":
         if options.device is None:

@@ -23,10 +23,10 @@ How the increment is computed (all numbers are normalised, about size 1)
     increment     =  increment x increment_scale
 
     1. Gated feed-forward layer: lets the model multiply features with each other, so it can build terms
-       like position^2 x velocity (Van der Pol needs them). It adds its result to its input (a "residual
+       like angle^2 x speed (many nonlinear systems need them). It adds its result to its input (a "residual
        connection"), so a layer that has learned nothing passes its input through unchanged.
-    2. Anchor: a straight linear path from [state, input] to the increment. For Van der Pol it can
-       represent the straight-line part of one Euler step exactly, so the layers only learn the curved part.
+    2. Anchor: a straight linear path from [state, input] to the increment. It can represent the
+       straight-line part of one step exactly, so the layers only learn the curved part.
        It starts at zero.
     3. Increment scale: the typical size of one true step-to-step change (from the training data).
        The model's raw output then has size about 1, which makes training easier.
@@ -36,9 +36,9 @@ The extra 0 in the model input
 The earlier experiments used one more input column, an "empty slot" marker, for another prediction style
 (direct prediction). Tether never uses that style, so the marker is always 0 and has no effect on any
 prediction. It is kept ONLY so the starting weights for seed 0 are drawn in exactly the same order as before,
-which lets you reproduce the earlier results number for number (3,286 parameters for Van der Pol).
+which lets you reproduce the earlier results number for number.
 
-Sizes for Van der Pol (config.yaml, model block)
+Sizes (config.yaml, model block; the values below are the defaults used so far)
 ------------------------------------------------
     width        = 12    features that flow between the layers
     layers       = 2     gated feed-forward layers
@@ -108,9 +108,9 @@ class GatedFeedForwardLayer(nn.Module):
     Parameters
     ----------
     width : int
-        Features in and out (12 for Van der Pol).
+        Features in and out (for example 12).
     hidden_width : int
-        Width inside the layer (44 for Van der Pol).
+        Width inside the layer (for example 44).
 
     Example
     -------
@@ -155,9 +155,9 @@ class TetherModel(nn.Module):
     Parameters
     ----------
     number_of_states : int
-        2 for Van der Pol (position, velocity).
+        For example 2 (angle and speed).
     number_of_inputs : int
-        1 for Van der Pol (push).
+        For example 1 (torque).
     width : int
         Features between the layers.
     layers : int
@@ -391,7 +391,7 @@ def count_parameters(model):
 
     Example
     -------
-        count_parameters(TetherModel(2, 1))     # 3286
+        count_parameters(TetherModel(2, 1))     # 3286 (2 states, 1 input, default sizes)
     """
     total = 0
     for parameter in model.parameters():
@@ -433,7 +433,7 @@ def save_model(path, model, system, normaliser):
     Parameters
     ----------
     path : Path
-        For example results/van_der_pol/training/<run>/model.pt
+        For example results/my_system/training/<run>/model.pt
     model : TetherModel
     system : System
     normaliser : Normaliser
@@ -476,7 +476,7 @@ def load_model(path, device):
 
     Example
     -------
-        model, saved = load_model("results/van_der_pol/training/2026-12-02_15-01/model.pt",
+        model, saved = load_model("results/my_system/training/2026-12-02_15-01/model.pt",
                                   torch.device("cpu"))
     """
     saved = torch.load(path, map_location=device, weights_only=False)

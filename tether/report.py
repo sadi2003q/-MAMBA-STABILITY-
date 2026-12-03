@@ -29,7 +29,7 @@ def save_json(data, path):
 
     Example
     -------
-        save_json({"chained_error": 0.0476}, run_folder / "metrics.json")
+        save_json({"chained_error": 0.05}, run_folder / "metrics.json")
     """
     with open(path, "w") as file:
         json.dump(data, file, indent=2)
@@ -71,7 +71,7 @@ def format_number(value, digits=4):
 
     Example
     -------
-        format_number(0.047612)   ->  "0.04761"
+        format_number(0.051234)   ->  "0.05123"
         format_number(None)       ->  "—"
     """
     if value is None:

@@ -13,9 +13,9 @@ Quick start (from Python):
 
     from tether import train_system, predict_system, control_system
 
-    train_system("equations/van_der_pol")       # train a new model, then test it
-    predict_system("equations/van_der_pol")     # test the newest trained model again (no training)
-    control_system("equations/van_der_pol")     # model predictive control with the newest trained model
+    train_system("equations/my_system")       # train a new model, then test it
+    predict_system("equations/my_system")     # test the newest trained model again (no training)
+    control_system("equations/my_system")     # model predictive control with the newest trained model
 
 Or from the command line: see run.py.
 """

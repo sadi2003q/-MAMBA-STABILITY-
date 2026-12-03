@@ -7,7 +7,7 @@ The rule for every program in this library:
 
 Example
 -------
-    log = ConsoleLog("results/van_der_pol/training/2026-12-02_15-01/log.txt")
+    log = ConsoleLog("results/my_system/training/2026-12-02_15-01/log.txt")
     log.say("Training started")          # screen AND log file
     log.detail("learning rate 0.002")    # log file only
     log.close()
@@ -36,8 +36,8 @@ def short_path(path):
 
     Example
     -------
-        short_path("/home/me/tether-library/results/van_der_pol/training/2026-12-02_16-03-53")
-        # -> "results/van_der_pol/training/2026-12-02_16-03-53"
+        short_path("/home/me/tether-library/results/my_system/training/2026-12-02_16-03-53")
+        # -> "results/my_system/training/2026-12-02_16-03-53"
     """
     full_path = Path(path).resolve()
 
@@ -76,15 +76,15 @@ def draw_table(headers, rows, left_aligned_columns=None):
 
     Example
     -------
-        lines = draw_table(["Horizon", "Error"], [["10", "0.0205"], ["50", "0.0476"]])
+        lines = draw_table(["Horizon", "Error"], [["10", "0.0200"], ["50", "0.0500"]])
         for line in lines:
             print(line)
 
         ┌─────────┬────────┐
         │ Horizon │  Error │
         ├─────────┼────────┤
-        │ 10      │ 0.0205 │
-        │ 50      │ 0.0476 │
+        │ 10      │ 0.0200 │
+        │ 50      │ 0.0500 │
         └─────────┴────────┘
     """
     if left_aligned_columns is None:

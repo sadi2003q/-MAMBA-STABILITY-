@@ -140,8 +140,7 @@ def run_metrics(states, inputs, blew_up, goal_state, scored_indices, time_step, 
     blew_up : bool
     goal_state : list of float
     scored_indices : list of int
-        Which states are scored for "tracking error" (task.scored_state; position for Van der Pol,
-        levels 1 and 2 for the four-tank system).
+        Which states are scored for "tracking error" (task.scored_state: one state or several).
     time_step : float
     rest_distance : float
         "At rest" = distance to the goal (all states together) below this at the end.

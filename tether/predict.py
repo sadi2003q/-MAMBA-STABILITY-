@@ -16,7 +16,7 @@ The error numbers (physical units, all states together)
     chained error       root-mean-square error averaged over ALL steps 1 .. horizon
                         (this is the "50-step chained error" of the earlier results when horizon = 50)
 
-The model was trained up to training.horizon_final steps (50 for Van der Pol). Testing at 100 steps shows
+The model was trained up to training.horizon_final steps (for example 50). Testing at 100 steps shows
 whether ONE trained model still works further ahead than it was trained for.
 """
 
@@ -56,8 +56,8 @@ def predict(model, normaliser, start_state, controls, device):
 
     Example
     -------
-        future_pushes = np.zeros((100, 1))
-        path = predict(model, normaliser, [1.0, 0.0], future_pushes, torch.device("cpu"))
+        future_inputs = np.zeros((100, 1))
+        path = predict(model, normaliser, [1.0, 0.0], future_inputs, torch.device("cpu"))
         print(path.shape)     # (100, 2)
     """
     model.eval()

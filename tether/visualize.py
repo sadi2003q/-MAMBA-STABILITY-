@@ -30,7 +30,7 @@ def plot_true_vs_predicted_over_time(example, state_names, time_step, path):
 
     Example
     -------
-        plot_true_vs_predicted_over_time(example, ["position", "velocity"], 0.1, plots / "over_time.png")
+        plot_true_vs_predicted_over_time(example, ["angle", "speed"], 0.1, plots / "over_time.png")
     """
     true_states = example["true_states"]
     predicted_states = example["predicted_states"]
@@ -64,7 +64,7 @@ def plot_true_vs_predicted_over_time(example, state_names, time_step, path):
 
 def plot_phase_picture(example, state_names, path):
     """
-    The first state against the second state (for Van der Pol: position against velocity).
+    The first state against the second state (for example angle against speed).
     Shows whether Tether keeps the SHAPE of the motion. Skipped for a system with only one state.
 
     Parameters

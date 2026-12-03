@@ -5,7 +5,7 @@ predictions -> run three controllers on the same starting points -> pass rules -
 run.py calls control_system(). You can also call it yourself:
 
     from tether.control.control_pipeline import control_system
-    run_folder = control_system("equations/van_der_pol")      # uses the newest trained model
+    run_folder = control_system("equations/my_system")      # uses the newest trained model
 """
 
 from pathlib import Path
@@ -38,7 +38,7 @@ def values_in_order(block, names):
 
     Example
     -------
-        values_in_order({"velocity": 0.0, "position": 50.0}, ["position", "velocity"])   # [50.0, 0.0]
+        values_in_order({"speed": 0.0, "angle": 50.0}, ["angle", "speed"])   # [50.0, 0.0]
     """
     values = []
     for name in names:
@@ -119,7 +119,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     Parameters
     ----------
     system_folder : str or Path
-        For example "equations/van_der_pol". Must contain control.yaml.
+        For example "equations/my_system". Must contain control.yaml.
     results_root : str or Path
     model_path : str, Path or None
         The trained model.pt. None = the newest training run of this system.
@@ -134,14 +134,14 @@ def control_system(system_folder, results_root="results", model_path=None, devic
 
     Example
     -------
-        run_folder = control_system("equations/van_der_pol")
+        run_folder = control_system("equations/my_system")
     """
     # ------------------------------------------------------------------
     # Step 1: read the system files
     # ------------------------------------------------------------------
     system = load_system(system_folder)
     if system.control_settings is None:
-        raise ValueError(f"{system.folder} has no control.yaml. Copy it from equations/van_der_pol/.")
+        raise ValueError(f"{system.folder} has no control.yaml. Copy one from an example system in equations/.")
 
     control_settings = system.control_settings
     task = control_settings["task"]
@@ -258,7 +258,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
         tether_predictor, planner, goal_state, state_weights, final_state_weights, input_change_weights,
         input_limits, device, quick)
 
-    # the scored state(s): one name (Van der Pol: position) or a list (four-tank: level 1 and level 2)
+    # the scored state(s): one name, or a list of names
     scored_names = task["scored_state"]
     if isinstance(scored_names, str):
         scored_names = [scored_names]

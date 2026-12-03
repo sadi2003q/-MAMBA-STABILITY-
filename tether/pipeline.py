@@ -7,8 +7,8 @@ The two prediction tasks, each in one function:
 run.py calls them. You can also call them yourself from Python or a notebook:
 
     from tether.pipeline import train_system, predict_system
-    run_folder = train_system("equations/van_der_pol")
-    run_folder = predict_system("equations/van_der_pol")      # uses the newest trained model
+    run_folder = train_system("equations/my_system")
+    run_folder = predict_system("equations/my_system")      # uses the newest trained model
 """
 
 import copy
@@ -19,7 +19,8 @@ import torch
 import yaml
 
 from tether.console import ConsoleLog, short_path
-from tether.load_equation import check_every_name_present, load_system
+from tether.input_signals import SIGNAL_TYPES
+from tether.load_equation import check_every_name_present, load_system, stop
 from tether.make_data import build_dataset, describe_test_data, make_new_test_trajectory
 from tether.model import count_parameters, load_model, save_model
 from tether.predict import example_prediction, test_horizons
@@ -76,7 +77,7 @@ def make_run_folder(results_root, system_name, task, quick):
     results_root : Path
         The results/ folder.
     system_name : str
-        For example "van_der_pol".
+        For example "my_system".
     task : str
         "training" or "control".
     quick : bool
@@ -84,11 +85,11 @@ def make_run_folder(results_root, system_name, task, quick):
 
     Returns
     -------
-    Path   for example results/van_der_pol/training/2026-12-02_15-01-33
+    Path   for example results/my_system/training/2026-12-02_15-01-33
 
     Example
     -------
-        folder = make_run_folder(Path("results"), "van_der_pol", "training", False)
+        folder = make_run_folder(Path("results"), "my_system", "training", False)
     """
     name = time.strftime("%Y-%m-%d_%H-%M-%S")
     if quick:
@@ -116,7 +117,7 @@ def find_newest_model(results_root, system_name, quick):
 
     Example
     -------
-        path = find_newest_model(Path("results"), "van_der_pol", False)
+        path = find_newest_model(Path("results"), "my_system", False)
     """
     training_folder = Path(results_root) / system_name / "training"
     if not training_folder.is_dir():
@@ -141,20 +142,36 @@ def find_newest_model(results_root, system_name, quick):
     return newest / "model.pt"
 
 
-def train_system(system_folder, results_root="results", device_name=None, quick=False):
+def check_signal_type(signal_type):
+    """
+    Stop with a clear message if `signal_type` is not a known input signal type.
+
+    Example
+    -------
+        check_signal_type("chirp")     # fine
+        check_signal_type("chrip")     # stops: unknown type
+    """
+    if signal_type not in SIGNAL_TYPES:
+        stop(f"--input-signal must be one of {SIGNAL_TYPES} (found '{signal_type}').")
+
+
+def train_system(system_folder, results_root="results", device_name=None, quick=False, input_signal=None):
     """
     Train and test Tether for one system, and save everything.
 
     Parameters
     ----------
     system_folder : str or Path
-        For example "equations/van_der_pol".
+        For example "equations/my_system".
     results_root : str or Path
         Where results/ is.
     device_name : str or None
         "cpu", "cuda" or "auto". None = use `device` from config.yaml.
     quick : bool
         True = code check only (2 epochs, few windows). Never read the numbers of a quick run.
+    input_signal : str or None
+        Another input signal type for the training data, for this run only (for example "chirp").
+        None = data.input_signal.type from config.yaml.
 
     Returns
     -------
@@ -162,12 +179,19 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
 
     Example
     -------
-        run_folder = train_system("equations/van_der_pol", device_name="cpu")
+        run_folder = train_system("equations/my_system", device_name="cpu")
+        run_folder = train_system("equations/my_system", input_signal="chirp")
     """
     # ------------------------------------------------------------------
     # Step 1: read and check the system files
     # ------------------------------------------------------------------
     system = load_system(system_folder)
+
+    # Step 1b: the command-line input signal replaces the one in config.yaml (this run only;
+    # config_used.yaml in the run folder records the one really used)
+    if input_signal is not None:
+        check_signal_type(input_signal)
+        system.settings["data"]["input_signal"]["type"] = input_signal
 
     # ------------------------------------------------------------------
     # Step 2: run folder, log file, device
@@ -260,7 +284,7 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
 
 
 def predict_system(system_folder, results_root="results", model_path=None, device_name=None, quick=False,
-                   new_test_data=None, test_seed=None):
+                   new_test_data=None, test_seed=None, input_signal=None):
     """
     Load a TRAINED Tether model (no training) and run the prediction test again.
 
@@ -274,7 +298,7 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     Parameters
     ----------
     system_folder : str or Path
-        For example "equations/van_der_pol".
+        For example "equations/my_system".
     results_root : str or Path
     model_path : str, Path or None
         The trained model.pt. None = the newest training run of this system.
@@ -287,6 +311,9 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
         None = use the value in config.yaml.
     test_seed : int or None
         The seed of the new test trajectory for this run only. None = the seed in config.yaml.
+    input_signal : str or None
+        The input signal type of the NEW test trajectory, for this run only (for example "chirp", to test on a
+        signal the model was never trained on). Only used together with new test data.
 
     Returns
     -------
@@ -294,8 +321,9 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
 
     Example
     -------
-        run_folder = predict_system("equations/van_der_pol")
-        run_folder = predict_system("equations/van_der_pol", new_test_data=True, test_seed=778)
+        run_folder = predict_system("equations/my_system")
+        run_folder = predict_system("equations/my_system", new_test_data=True, test_seed=778)
+        run_folder = predict_system("equations/my_system", new_test_data=True, input_signal="chirp")
     """
     # ------------------------------------------------------------------
     # Step 1: read and check the system files
@@ -312,6 +340,11 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
         new_test_block["use"] = bool(new_test_data)
     if test_seed is not None:
         new_test_block["seed"] = int(test_seed)
+    if input_signal is not None:
+        check_signal_type(input_signal)
+        new_test_block["input_signal"] = input_signal
+        if not bool(new_test_block.get("use", False)):
+            print("Note: --input-signal only changes NEW test data; add --new-test-data yes to use it. Ignored here.")
 
     # Step 1c: if the new test data is switched on, its optional ranges must name every state / input
     if bool(new_test_block.get("use", False)):

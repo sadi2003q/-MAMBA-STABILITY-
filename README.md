@@ -69,6 +69,7 @@ never read its numbers.
 ├── tether/                       THE LIBRARY
 │   ├── load_equation.py          reads equation.py + config.yaml + control.yaml and checks them
 │   ├── make_data.py              simulates the training data from the equation
+│   ├── input_signals.py          the six input-signal types used to make the data
 │   ├── model.py                  the Tether predictor
 │   ├── training.py               Progressive Horizon Training
 │   ├── predict.py                chained prediction for any number of steps, horizon test
@@ -115,6 +116,34 @@ never read its numbers.
 If a file is wrong, the library stops **before** any slow work and says what to fix.
 
 ---
+
+## Input signals (how the training data is made)
+
+The library makes the training data by driving your equation with a made-up input signal. Choose it in
+`config.yaml` (`data.input_signal.type`), or for one run with `--input-signal TYPE`:
+
+| `type` | What it looks like | Good for |
+|---|---|---|
+| `multisine` | many sine waves added together | fast, smooth systems |
+| `step_and_hold` | a random level, held for a while, then a jump | slow or switched systems |
+| `binary_switching` | jumps between only the lowest and the highest value | a quick wide-range test signal |
+| `chirp` | one sine wave that gets steadily faster, sweep after sweep | slow-to-fast behaviour |
+| `random_each_step` | a new random value at every step | rough, noise-like excitation |
+| `custom` | your own function in `equation.py` | anything else |
+
+Every built-in type stays between `input_centre - input_amplitude` and `input_centre + input_amplitude`, and has
+its own optional knobs (see the `input_signal` block of any example `config.yaml`). A custom signal is one
+function in your `equation.py`:
+
+```python
+def make_input_signal(number_of_steps, time_step, rng):
+    # use rng for every random draw, so the data is fixed by data_seed
+    # return an array of shape [number_of_steps, number_of_inputs]
+    ...
+```
+
+`--input-signal` with `--task predict --new-test-data yes` changes the signal of the brand-new test
+trajectory only. For example: train on multisine, then test on chirp, a signal the model has never seen.
 
 ## The horizon knobs (config.yaml)
 
