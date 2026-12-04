@@ -14,10 +14,15 @@ import numpy as np
 
 from tether.console import short_path
 
+# Short names, so the summary table fits in a normal terminal.
+# All three are compared on the same starting points:
+#   No control     = every input is 0
+#   True equation  = predictive control that plans with your true equation (the best possible reference)
+#   Tether         = predictive control that plans with the trained Tether model
 CONTROLLER_LABELS = {
-    "no_control": "No control (input = 0)",
-    "true_equation_mpc": "Predictive control, true equation",
-    "tether_mpc": "Predictive control, Tether",
+    "no_control": "No control",
+    "true_equation_mpc": "True equation",
+    "tether_mpc": "Tether",
 }
 
 
@@ -147,10 +152,13 @@ def pass_or_fail(passed):
     return "✗ fail"
 
 
-def control_summary_parts(system_name, scored_state, goal_text, number_of_starts, seconds_per_run,
+def control_summary_parts(system_name, scored_state, goal_text, number_of_starts, start_seed, seconds_per_run,
                           model_path, per_controller, decision, check, pass_rules, planning_horizon, quick):
     """
     What to say after a control run (shown with screen_text / markdown_text from tether.report).
+
+    The screen version must fit in a normal terminal (about 80 characters wide), so every line is short.
+    The full numbers of every run (also the final distance to the goal) are in results.csv and metrics.json.
 
     Parameters
     ----------
@@ -160,6 +168,8 @@ def control_summary_parts(system_name, scored_state, goal_text, number_of_starts
     goal_text : str
         The goal, for example "angle 0, speed 0".
     number_of_starts : int
+    start_seed : int
+        The seed that chose the random starting points.
     seconds_per_run : float
     model_path : Path
     per_controller : dict
@@ -175,61 +185,76 @@ def control_summary_parts(system_name, scored_state, goal_text, number_of_starts
     -------
     dict   (title, info, headers, rows, left_aligned, notes)
     """
-    # Part 1: title and info lines
-    title = f"Model predictive control on {system_name}  ·  goal: {goal_text}"
-    if quick:
-        title = title + "  ·  QUICK MODE (code check only, do not read the numbers)"
+    # ------------------------------------------------------------------
+    # Part 1: title and info lines (one short fact per line)
+    # ------------------------------------------------------------------
+    title = f"Model predictive control on {system_name}"
 
     info = []
-    info.append(f"{number_of_starts} starting points  ·  {seconds_per_run:g} s each  ·  "
-                f"Tether model: {short_path(model_path)}")
+    if quick:
+        info.append("QUICK MODE: code check only, do not read the numbers")
+    info.append(f"Goal: {goal_text}")
+    info.append(f"{number_of_starts} starting points (seed {start_seed})  ·  {seconds_per_run:g} s each")
+    info.append(f"Model: {short_path(model_path)}")
 
-    # Part 2: one row per controller
-    headers = ["Controller", "At rest", f"Tracking error ({scored_state})", "Settle time (s)",
-               "Final distance", "Planning time"]
+    # ------------------------------------------------------------------
+    # Part 2: one short row per controller
+    # ------------------------------------------------------------------
+    headers = ["Controller", "At rest", "Tracking error", "Settle (s)", "Planning (ms)"]
+
     rows = []
     for name, summary in per_controller.items():
-        if math.isnan(summary["median_planning_seconds"]):
+        # Step 1: planning time in milliseconds (no control has no planning, so a dash)
+        planning_seconds = summary["median_planning_seconds"]
+        if math.isnan(planning_seconds):
             planning_text = "—"
         else:
-            planning_text = f"{summary['median_planning_seconds'] * 1000:.0f} ms"
+            planning_milliseconds = planning_seconds * 1000
+            planning_text = f"{planning_milliseconds:.0f}"
 
+        # Step 2: the row
         row = []
         row.append(CONTROLLER_LABELS[name])
         row.append(f"{summary['at_rest']} / {summary['starts']}")
         row.append(format_number(summary["median_tracking_error"]))
         row.append(format_number(summary["median_settle_time"]))
-        row.append(format_number(summary["median_final_distance"]))
         row.append(planning_text)
         rows.append(row)
 
-    # Part 3: the pass rules, one line each, then the decision
+    # ------------------------------------------------------------------
+    # Part 3: short notes, the pass rules, then the decision
+    # ------------------------------------------------------------------
     tether = per_controller["tether_mpc"]
     limit_percent = float(pass_rules["max_error_above_true_percent"])
     limit_ms = float(pass_rules["max_planning_seconds"]) * 1000
+    tether_ms = tether["median_planning_seconds"] * 1000
 
     notes = []
-    notes.append(f"Medians over the starting points. Tracking error = sum over time of "
-                 f"(state - goal)^2 over {scored_state}, smaller is better.")
+    notes.append("Medians over the starting points. Smaller is better.")
+    notes.append("Tracking error = sum over time of (state - goal)^2")
+    notes.append(f"Scored states: {scored_state}")
+
     for name, summary in per_controller.items():
         if summary["blew_up"] > 0:
             notes.append(f"{CONTROLLER_LABELS[name]}: {summary['blew_up']} of {summary['starts']} runs blew up.")
+
     notes.append("")
-    notes.append("Pass rules for Tether (fixed before running):")
-    notes.append(f"  {pass_or_fail(decision['all_at_rest'])}   all starts at rest: "
-                 f"{tether['at_rest']} of {tether['starts']}")
-    notes.append(f"  {pass_or_fail(decision['error_within_limit'])}   tracking error vs true equation: "
+    notes.append("Pass rules for Tether:")
+    notes.append(f"  {pass_or_fail(decision['all_at_rest'])}  at rest: {tether['at_rest']} of {tether['starts']}")
+    notes.append(f"  {pass_or_fail(decision['error_within_limit'])}  error vs true equation: "
                  f"{decision['percent_vs_true']:+.0f}%  (limit +{limit_percent:.0f}%)")
-    notes.append(f"  {pass_or_fail(decision['planning_fast_enough'])}   planning time: "
-                 f"{tether['median_planning_seconds'] * 1000:.0f} ms  (limit {limit_ms:.0f} ms)")
+    notes.append(f"  {pass_or_fail(decision['planning_fast_enough'])}  planning: "
+                 f"{tether_ms:.0f} ms  (limit {limit_ms:.0f} ms)")
+
     notes.append("")
     if decision["passed"]:
         notes.append("Decision: PASSED")
     else:
         notes.append("Decision: NOT YET")
-    notes.append(f"Tether's plan error on test data: {check['tether_first_step']:.4f} after 1 step, "
-                 f"{check['tether_last_step']:.4f} after {planning_horizon} steps "
-                 f"(typical state size {check['typical_state_size']:.2f}).")
+
+    notes.append(f"Tether plan error on test data: {check['tether_first_step']:.4f} after 1 step, "
+                 f"{check['tether_last_step']:.4f} after {planning_horizon} steps")
+    notes.append(f"(typical state size {check['typical_state_size']:.2f}).")
 
     parts = {}
     parts["title"] = title
