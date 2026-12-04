@@ -112,7 +112,8 @@ def predictor_check(tether_predictor, true_predictor, test_states, test_inputs, 
 # ==========================================================================================================
 # The main function
 # ==========================================================================================================
-def control_system(system_folder, results_root="results", model_path=None, device_name="cpu", quick=False):
+def control_system(system_folder, results_root="results", model_path=None, device_name="cpu", quick=False,
+                   start_seed=None):
     """
     Model predictive control with Tether, compared with the true equation and with no control.
 
@@ -127,6 +128,9 @@ def control_system(system_folder, results_root="results", model_path=None, devic
         "cpu" (recommended: the model is tiny, the processor is fastest) or "cuda".
     quick : bool
         True = code check only (5 starts, 20 steps, 10 solver rounds).
+    start_seed : int or None
+        Seed of the random starting points. None = `start_seed` in control.yaml.
+        A different seed = brand-new starting points (the same for all three controllers).
 
     Returns
     -------
@@ -135,6 +139,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     Example
     -------
         run_folder = control_system("equations/my_system")
+        run_folder = control_system("equations/my_system", start_seed=777)    # new starting points
     """
     # ------------------------------------------------------------------
     # Step 1: read the system files
@@ -232,7 +237,14 @@ def control_system(system_folder, results_root="results", model_path=None, devic
         low.append(float(task["start_range"][name][0]))
         high.append(float(task["start_range"][name][1]))
 
-    rng = np.random.default_rng(int(task["start_seed"]))
+    # the seed: from the command line (--start-seed) if given, otherwise from control.yaml
+    if start_seed is None:
+        start_seed = int(task["start_seed"])
+    else:
+        start_seed = int(start_seed)
+    log.detail(f"Starting points: {number_of_starts}, seed {start_seed}")
+
+    rng = np.random.default_rng(start_seed)
     starts = rng.uniform(np.array(low), np.array(high), size=(number_of_starts, system.number_of_states()))
 
     # ------------------------------------------------------------------
@@ -335,6 +347,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     all_numbers["quick"] = bool(quick)
     all_numbers["model"] = str(model_path)
     all_numbers["parameters"] = count_parameters(model)
+    all_numbers["start_seed"] = start_seed
     all_numbers["predictor_check"] = check
     all_numbers["per_controller"] = per_controller
     all_numbers["decision"] = decision
@@ -358,7 +371,7 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     goal_text = ", ".join(goal_pieces)
 
     parts = control_summary_parts(system.name, ", ".join(scored_names), goal_text, number_of_starts,
-                                  steps * system.time_step, model_path, per_controller, decision, check,
+                                  start_seed, steps * system.time_step, model_path, per_controller, decision, check,
                                   pass_rules, planning_horizon, quick)
     show_summary(parts, run_folder, log)
     log.close()

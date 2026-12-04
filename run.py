@@ -32,6 +32,8 @@ Options
     --new-test-data yes (predict only) yes = test on a BRAND-NEW trajectory, no = the usual test trajectory.
                         Default: `use` in prediction.new_test_data of config.yaml
     --test-seed 778     (predict only) seed of the brand-new trajectory. Default: `seed` in config.yaml
+    --start-seed 777    (control only) seed of the random starting points: a new seed = new starting points.
+                        Default: `start_seed` in control.yaml
     --input-signal TYPE multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
                         train: the input signal of the training data.
                         predict (with --new-test-data yes): the input signal of the brand-new trajectory.
@@ -42,6 +44,12 @@ Example: test the newest model on three brand-new trajectories, one after anothe
     python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 777
     python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 778
     python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 779
+
+Example: control from three sets of brand-new starting points:
+
+    python run.py --system van_der_pol --task control --start-seed 777
+    python run.py --system van_der_pol --task control --start-seed 778
+    python run.py --system van_der_pol --task control --start-seed 779
 
 Results are written to results/<system>/training/<date_time>/, results/<system>/predict/<date_time>/
 or results/<system>/control/<date_time>/.
@@ -95,6 +103,8 @@ def read_command_line():
                         help="predict only: yes = test on a brand-new trajectory (default: from config.yaml)")
     parser.add_argument("--test-seed", type=int, default=None,
                         help="predict only: seed of the brand-new trajectory (default: from config.yaml)")
+    parser.add_argument("--start-seed", type=int, default=None,
+                        help="control only: seed of the random starting points (default: from control.yaml)")
     parser.add_argument("--input-signal", default=None, choices=SIGNAL_TYPES,
                         help="train: input signal of the training data; predict with --new-test-data yes: "
                              "input signal of the brand-new trajectory (default: from config.yaml)")
@@ -122,6 +132,10 @@ def main():
         if options.new_test_data is not None or options.test_seed is not None:
             print("Note: --new-test-data and --test-seed are used by --task predict only; ignored here.")
 
+    # Step 2b (continued): the start seed only makes sense for --task control
+    if options.task != "control" and options.start_seed is not None:
+        print("Note: --start-seed is used by --task control only; ignored here.")
+
     # Step 2c: control makes no training data, so it has no input signal
     if options.task == "control" and options.input_signal is not None:
         print("Note: --input-signal is used by --task train and --task predict only; ignored here.")
@@ -143,7 +157,7 @@ def main():
         else:
             device_name = options.device
         control_system(system_folder, results_root=results_root, model_path=options.model,
-                       device_name=device_name, quick=options.quick)
+                       device_name=device_name, quick=options.quick, start_seed=options.start_seed)
 
 
 if __name__ == "__main__":

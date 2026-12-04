@@ -180,6 +180,14 @@ The same can be switched on for one run from the command line, without editing t
 python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 778
 ```
 
+For control, the starting points are random too, chosen by `start_seed` in `control.yaml` (2026), so every
+control run gives the same numbers. Give a new seed to test the controllers from brand-new starting points
+(the same new points for all three controllers):
+
+```
+python run.py --system van_der_pol --task control --start-seed 777
+```
+
 ---
 
 ## Systems included
