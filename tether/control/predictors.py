@@ -24,6 +24,8 @@ cost change?" (the gradient). PyTorch works it out automatically.
 
 import torch
 
+from tether.simulation_methods import one_small_step
+
 
 # ==========================================================================================================
 # 1. The perfect predictor: your own equation
@@ -36,7 +38,8 @@ class TrueEquationPredictor:
     controller is caused by Tether's prediction mistakes.
 
     One step is simulated exactly like in the data (see simulate_one_step in make_data.py):
-    forward Euler or fourth-order Runge-Kutta, `substeps` small steps, lower limits after each small step.
+    the same simulation method (euler, midpoint, heun, runge_kutta_3 or runge_kutta_4; see
+    simulation_methods.py), `substeps` small steps, lower limits after each small step.
 
     Parameters
     ----------
@@ -64,16 +67,42 @@ class TrueEquationPredictor:
         self.simulation = simulation
 
     # ------------------------------------------------------------------------------------------------------
-    def add_scaled(self, base, scale, rates):
+    def rates_as_one_tensor(self, state_tensor, control):
         """
-        base + scale x rates, for every state variable (lists of tensors).
+        The rates of change from equation.py, as ONE tensor [number_of_states, S].
 
-        Example: add_scaled(current, 0.5 * h, k1)  ->  [current[i] + 0.5 h k1[i] for every i]
+        The simulation methods (simulation_methods.py) need the state as one block they can add and scale,
+        while equation.py wants a LIST with one tensor per state variable. This function translates:
+            1. split the block into a list (row i = state variable i),
+            2. call the equation,
+            3. stack its answer back into a block.
+
+        Parameters
+        ----------
+        state_tensor : tensor [number_of_states, S]
+        control : list of tensors, one per input (each [S])
+
+        Returns
+        -------
+        tensor [number_of_states, S]
         """
-        result = []
+        # Step 1: one tensor per state variable
+        state_list = []
         for i in range(self.number_of_states):
-            result.append(base[i] + scale * rates[i])
-        return result
+            state_list.append(state_tensor[i])
+
+        # Step 2: the user's equation
+        rates = self.equation(state_list, control)
+
+        # Step 3: a plain number (for example a constant rate 0.0) becomes a tensor of the right size
+        rate_rows = []
+        for i in range(self.number_of_states):
+            one_rate = rates[i]
+            if not isinstance(one_rate, torch.Tensor):
+                one_rate = torch.full_like(state_tensor[i], float(one_rate))
+            rate_rows.append(one_rate)
+
+        return torch.stack(rate_rows, dim=0)
 
     def apply_lower_limits(self, state):
         """Keep every state variable at or above its lower limit (lists of tensors)."""
@@ -101,26 +130,25 @@ class TrueEquationPredictor:
         """
         substeps = self.simulation["substeps"]
         small_step = self.time_step / substeps
+        method = self.simulation["method"]
+
+        # The rate of change for a given state block, with this step's control input held fixed
+        def rate(state_tensor):
+            return self.rates_as_one_tensor(state_tensor, control)
 
         for _ in range(substeps):
-            if self.simulation["method"] == "runge_kutta_4":
-                # the four slopes
-                k1 = self.equation(current, control)
-                k2 = self.equation(self.add_scaled(current, 0.5 * small_step, k1), control)
-                k3 = self.equation(self.add_scaled(current, 0.5 * small_step, k2), control)
-                k4 = self.equation(self.add_scaled(current, small_step, k3), control)
+            # Step 1: the list of tensors -> one block [number_of_states, S]
+            state_tensor = torch.stack(current, dim=0)
 
-                # their weighted average
-                new_state = []
-                for i in range(self.number_of_states):
-                    weighted_sum = k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]
-                    new_state.append(current[i] + small_step / 6.0 * weighted_sum)
-                current = new_state
-            else:
-                # forward Euler
-                rates = self.equation(current, control)
-                current = self.add_scaled(current, small_step, rates)
+            # Step 2: one small step with the chosen method (simulation_methods.py)
+            state_tensor = one_small_step(method, rate, state_tensor, small_step)
 
+            # Step 3: back to a list, one tensor per state variable
+            current = []
+            for i in range(self.number_of_states):
+                current.append(state_tensor[i])
+
+            # Step 4: keep every state above its lower limit
             current = self.apply_lower_limits(current)
 
         return current

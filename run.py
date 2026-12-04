@@ -38,12 +38,23 @@ Options
                         train: the input signal of the training data.
                         predict (with --new-test-data yes): the input signal of the brand-new trajectory.
                         Default: data.input_signal.type in config.yaml
+    --simulation-method euler | midpoint | heun | runge_kutta_3 | runge_kutta_4
+                        how the true system is stepped forward in time (see tether/simulation_methods.py).
+                        train: ALL the data of this run (saved with the model).
+                        predict: the test trajectory only (same start, same inputs; training data unchanged).
+                        control: the "real" system and the true-equation controller.
+                        Default: simulation.method in config.yaml (train) or the method the model was
+                        trained with (predict, control)
 
 Example: test the newest model on three brand-new trajectories, one after another:
 
     python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 777
     python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 778
     python run.py --system van_der_pol --task predict --new-test-data yes --test-seed 779
+
+Example: train with another simulation method (Heun) instead of the one in config.yaml:
+
+    python run.py --system van_der_pol --task train --simulation-method heun
 
 Example: control from three sets of brand-new starting points:
 
@@ -70,6 +81,7 @@ sys.path.insert(0, str(REPOSITORY))
 
 from tether.control.control_pipeline import control_system  # noqa: E402
 from tether.input_signals import SIGNAL_TYPES  # noqa: E402
+from tether.simulation_methods import SIMULATION_METHODS  # noqa: E402
 from tether.pipeline import predict_system, train_system  # noqa: E402
 
 
@@ -108,6 +120,9 @@ def read_command_line():
     parser.add_argument("--input-signal", default=None, choices=SIGNAL_TYPES,
                         help="train: input signal of the training data; predict with --new-test-data yes: "
                              "input signal of the brand-new trajectory (default: from config.yaml)")
+    parser.add_argument("--simulation-method", default=None, choices=SIMULATION_METHODS,
+                        help="how the true system is simulated: euler, midpoint, heun, runge_kutta_3 or "
+                             "runge_kutta_4 (default: from config.yaml / the trained model)")
     return parser.parse_args()
 
 
@@ -143,13 +158,13 @@ def main():
     # Step 3: run the chosen task
     if options.task == "train":
         train_system(system_folder, results_root=results_root, device_name=options.device, quick=options.quick,
-                     input_signal=options.input_signal)
+                     input_signal=options.input_signal, simulation_method=options.simulation_method)
 
     if options.task == "predict":
         predict_system(system_folder, results_root=results_root, model_path=options.model,
                        device_name=options.device, quick=options.quick,
                        new_test_data=options.new_test_data, test_seed=options.test_seed,
-                       input_signal=options.input_signal)
+                       input_signal=options.input_signal, simulation_method=options.simulation_method)
 
     if options.task == "control":
         if options.device is None:
@@ -157,7 +172,8 @@ def main():
         else:
             device_name = options.device
         control_system(system_folder, results_root=results_root, model_path=options.model,
-                       device_name=device_name, quick=options.quick, start_seed=options.start_seed)
+                       device_name=device_name, quick=options.quick, start_seed=options.start_seed,
+                       simulation_method=options.simulation_method)
 
 
 if __name__ == "__main__":

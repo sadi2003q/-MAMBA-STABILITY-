@@ -63,6 +63,8 @@ data:
 # ---------------------------------------------------------------------------------------------------------
 simulation:
   method: runge_kutta_4          # fourth-order Runge-Kutta (more accurate than Euler)
+                                 # all methods: euler | midpoint | heun | runge_kutta_3 | runge_kutta_4
+                                 # (can be changed for one run with --simulation-method)
   substeps: 10                   # 10 small steps of 0.5 s inside every 5 s sample
   lower_limits:                  # a water level can never be negative
     level_1: 0.0

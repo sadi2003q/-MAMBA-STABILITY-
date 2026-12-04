@@ -52,6 +52,8 @@ data:
 # ---------------------------------------------------------------------------------------------------------
 simulation:
   method: euler                  # forward Euler, as in Cevaal et al.'s Van der Pol set-up
+                                 # all methods: euler | midpoint | heun | runge_kutta_3 | runge_kutta_4
+                                 # (can be changed for one run with --simulation-method)
   substeps: 1                    # one step per time step
 
 # ---------------------------------------------------------------------------------------------------------

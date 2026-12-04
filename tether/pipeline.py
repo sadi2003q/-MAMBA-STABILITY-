@@ -20,8 +20,9 @@ import yaml
 
 from tether.console import ConsoleLog, short_path
 from tether.input_signals import SIGNAL_TYPES
+from tether.simulation_methods import SIMULATION_METHODS
 from tether.load_equation import check_every_name_present, load_system, stop
-from tether.make_data import build_dataset, describe_test_data, make_new_test_trajectory
+from tether.make_data import build_dataset, describe_test_data, make_new_test_trajectory, resimulate_with_method
 from tether.model import count_parameters, load_model, save_model
 from tether.predict import example_prediction, test_horizons
 from tether.report import (prediction_summary_parts, save_json, save_training_log, show_summary,
@@ -155,7 +156,36 @@ def check_signal_type(signal_type):
         stop(f"--input-signal must be one of {SIGNAL_TYPES} (found '{signal_type}').")
 
 
-def train_system(system_folder, results_root="results", device_name=None, quick=False, input_signal=None):
+def check_simulation_method(method):
+    """
+    Stop with a clear message if `method` is not a known simulation method.
+
+    Example
+    -------
+        check_simulation_method("heun")      # fine
+        check_simulation_method("rk4")       # stops: unknown method (write runge_kutta_4)
+    """
+    if method not in SIMULATION_METHODS:
+        stop(f"--simulation-method must be one of {SIMULATION_METHODS} (found '{method}').")
+
+
+def configured_simulation_method(settings):
+    """
+    The simulation method written in a config (simulation.method), or "euler" if there is none.
+
+    Example
+    -------
+        configured_simulation_method({"simulation": {"method": "runge_kutta_4"}})    # "runge_kutta_4"
+        configured_simulation_method({})                                            # "euler"
+    """
+    block = settings.get("simulation")
+    if block is None:
+        return "euler"
+    return str(block.get("method", "euler"))
+
+
+def train_system(system_folder, results_root="results", device_name=None, quick=False, input_signal=None,
+                 simulation_method=None):
     """
     Train and test Tether for one system, and save everything.
 
@@ -172,6 +202,10 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
     input_signal : str or None
         Another input signal type for the training data, for this run only (for example "chirp").
         None = data.input_signal.type from config.yaml.
+    simulation_method : str or None
+        Another simulation method for ALL the data of this run (training, validation, test), for example
+        "heun". It is saved with the model, so predict and control use it too by default.
+        None = simulation.method from config.yaml.
 
     Returns
     -------
@@ -193,6 +227,15 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
         check_signal_type(input_signal)
         system.settings["data"]["input_signal"]["type"] = input_signal
 
+    # Step 1c: the command-line simulation method replaces the one in config.yaml (this run only;
+    # config_used.yaml and the saved model record the one really used)
+    method_in_config = configured_simulation_method(system.settings)
+    if simulation_method is not None:
+        check_simulation_method(simulation_method)
+        if system.settings.get("simulation") is None:
+            system.settings["simulation"] = {}
+        system.settings["simulation"]["method"] = simulation_method
+
     # ------------------------------------------------------------------
     # Step 2: run folder, log file, device
     # ------------------------------------------------------------------
@@ -207,6 +250,13 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
     log.detail(f"Tether — training on {system.name}  (quick mode: {quick})")
     log.detail(f"States: {system.state_names}   Inputs: {system.input_names}   "
                f"Time step: {system.time_step} s   Device: {describe_device(device)}")
+
+    # Step 2a: say which simulation method makes the data (on screen only if it was changed for this run)
+    method_used = configured_simulation_method(system.settings)
+    if simulation_method is not None and simulation_method != method_in_config:
+        log.say(f"Simulation method: {method_used} (this run only; config.yaml says {method_in_config})")
+    else:
+        log.detail(f"Simulation method: {method_used}")
 
     # Step 2b: keep an exact copy of the knobs used, next to the results
     with open(run_folder / "config_used.yaml", "w") as file:
@@ -284,7 +334,7 @@ def train_system(system_folder, results_root="results", device_name=None, quick=
 
 
 def predict_system(system_folder, results_root="results", model_path=None, device_name=None, quick=False,
-                   new_test_data=None, test_seed=None, input_signal=None):
+                   new_test_data=None, test_seed=None, input_signal=None, simulation_method=None):
     """
     Load a TRAINED Tether model (no training) and run the prediction test again.
 
@@ -314,6 +364,11 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
     input_signal : str or None
         The input signal type of the NEW test trajectory, for this run only (for example "chirp", to test on a
         signal the model was never trained on). Only used together with new test data.
+    simulation_method : str or None
+        Simulate the TEST trajectory (the usual one, or the new one) with another simulation method, for this
+        run only: the same start and the same inputs, only the stepping method changes. The training data
+        (and so the normalisation numbers) stay exactly as the model was trained.
+        None = the method the model was trained with.
 
     Returns
     -------
@@ -345,6 +400,8 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
         new_test_block["input_signal"] = input_signal
         if not bool(new_test_block.get("use", False)):
             print("Note: --input-signal only changes NEW test data; add --new-test-data yes to use it. Ignored here.")
+    if simulation_method is not None:
+        check_simulation_method(simulation_method)
 
     # Step 1c: if the new test data is switched on, its optional ranges must name every state / input
     if bool(new_test_block.get("use", False)):
@@ -415,6 +472,16 @@ def predict_system(system_folder, results_root="results", model_path=None, devic
         test_data_text = describe_test_data(system, new_test_settings)
     else:
         test_data_text = describe_test_data(system, None)
+
+    # Step 5c: if asked, simulate the test trajectory again with another simulation method
+    # (the same start and the same inputs; the training data and normalisation numbers are not touched)
+    trained_method = configured_simulation_method(system.settings)
+    if simulation_method is not None and simulation_method != trained_method:
+        old_states, test_inputs = dataset["trajectories"]["test"]
+        new_states = resimulate_with_method(system, old_states, test_inputs, simulation_method)
+        dataset["trajectories"]["test"] = (new_states, test_inputs)
+        test_data_text = test_data_text + f", simulated with {simulation_method} (training: {trained_method})"
+        log.say(f"Simulation method of the test data: {simulation_method} (the model was trained on {trained_method})")
     log.detail(test_data_text)
 
     # ------------------------------------------------------------------

@@ -113,7 +113,7 @@ def predictor_check(tether_predictor, true_predictor, test_states, test_inputs, 
 # The main function
 # ==========================================================================================================
 def control_system(system_folder, results_root="results", model_path=None, device_name="cpu", quick=False,
-                   start_seed=None):
+                   start_seed=None, simulation_method=None):
     """
     Model predictive control with Tether, compared with the true equation and with no control.
 
@@ -131,6 +131,9 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     start_seed : int or None
         Seed of the random starting points. None = `start_seed` in control.yaml.
         A different seed = brand-new starting points (the same for all three controllers).
+    simulation_method : str or None
+        Another simulation method for the "real" system and for the true-equation controller, this run only
+        (for example "heun"). None = the method the model was trained with (saved with the model).
 
     Returns
     -------
@@ -198,8 +201,15 @@ def control_system(system_folder, results_root="results", model_path=None, devic
     # ------------------------------------------------------------------
     # Step 4: the two predictors, and the predictor check on test data
     # ------------------------------------------------------------------
-    # how the true system is simulated (Euler or Runge-Kutta, lower limits): the same as in the data
-    simulation = read_simulation_settings(system)
+    # how the true system is simulated (method, substeps, lower limits): the same as in the data,
+    # unless --simulation-method chose another method for this run
+    trained_simulation = read_simulation_settings(system)
+    simulation = read_simulation_settings(system, method=simulation_method)
+    if simulation["method"] != trained_simulation["method"]:
+        log.say(f"Simulation method: {simulation['method']} for the real system and the true-equation controller "
+                f"(the model was trained on {trained_simulation['method']})")
+    else:
+        log.detail(f"Simulation method: {simulation['method']}")
 
     true_predictor = TrueEquationPredictor(system.equation, system.time_step, system.number_of_states(),
                                            system.number_of_inputs(), simulation)

@@ -145,6 +145,36 @@ def make_input_signal(number_of_steps, time_step, rng):
 `--input-signal` with `--task predict --new-test-data yes` changes the signal of the brand-new test
 trajectory only. For example: train on multisine, then test on chirp, a signal the model has never seen.
 
+## Simulation methods (how the true system is stepped forward in time)
+
+`equation.py` gives the rate of change of every state; the library steps it forward in small steps.
+Choose the method in `config.yaml`, or for one run with `--simulation-method METHOD`:
+
+```yaml
+simulation:
+  method: runge_kutta_4     # euler | midpoint | heun | runge_kutta_3 | runge_kutta_4
+  substeps: 10              # small steps inside one time step
+  lower_limits:             # optional, for example a level never below 0
+    some_state: 0.0
+```
+
+| `method` | Slopes per small step | Accuracy (order) | In short |
+|---|---|---|---|
+| `euler` | 1 | 1 | walk straight along the slope at the start |
+| `midpoint` | 2 | 2 | use the slope found half-way through the step |
+| `heun` | 2 | 2 | average the slopes at the start and at the end |
+| `runge_kutta_3` | 3 | 3 | Kutta's third-order method |
+| `runge_kutta_4` | 4 | 4 | the classic fourth-order Runge-Kutta method |
+
+Without a `simulation` block: `euler`, 1 substep. What `--simulation-method` changes:
+
+- `--task train`: all the data of that run; the method is saved with the model.
+- `--task predict`: the test trajectory only (the same start and inputs, simulated again); the training data
+  and normalisation stay as the model was trained, so this tests a model on data from a different simulator.
+- `--task control`: the "real" system and the true-equation controller.
+
+Without the option, predict and control use the method the model was trained with.
+
 ## The horizon knobs (config.yaml)
 
 | Knob | Meaning |
@@ -196,8 +226,11 @@ python run.py --system van_der_pol --task control --start-seed 777
 |---|---|---|---|
 | Van der Pol oscillator | `van_der_pol` | forward Euler, time step 0.1 s | multisine, push ±15 |
 | Four-tank process | `four_tank` | Runge-Kutta 4, 10 substeps, time step 5 s, levels ≥ 0 | step and hold, pumps 0–4 |
+| Cart-pole | `cart_pole` | Runge-Kutta 4, 10 substeps, time step 0.1 s | multisine, push ±20 |
+| Cascaded tanks (simulated, prediction only) | `cascaded_tanks` | Runge-Kutta 4, 20 substeps, time step 4 s, levels ≥ 0 | multisine, pump 1–10 V |
 
-Both follow Cevaal, de Jong and Lazar (2026); the settings they do not report are marked in each `config.yaml`.
+Van der Pol and four-tank follow Cevaal, de Jong and Lazar (2026); the settings they do not report are marked in
+each `config.yaml`. Cart-pole and cascaded tanks use our own settings, also explained in their `config.yaml`.
 
 ## Expected Van der Pol results (seed 0, processor)
 
