@@ -64,6 +64,8 @@ data:
 # ---------------------------------------------------------------------------------------------------------
 simulation:
   method: runge_kutta_4          # fourth-order Runge-Kutta: the pole spins fast, Euler would be too rough
+                                 # all methods: euler | midpoint | heun | runge_kutta_3 | runge_kutta_4
+                                 # (can be changed for one run with --simulation-method)
   substeps: 10                   # 10 small steps of 0.01 s inside every 0.1 s step
                                  # (no lower_limits: every state may be negative)
 

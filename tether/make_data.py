@@ -6,7 +6,7 @@ What happens, in order:
        switching, chirp, random each step, or your own custom function).
     2. Pick a random starting state inside data.start_range.
     3. Simulate the true system, pushed by that input, one time step at a time
-       (forward Euler or fourth-order Runge-Kutta, see the `simulation` block of config.yaml).
+       (one of five methods, see simulation_methods.py and the `simulation` block of config.yaml).
     4. Do this three times: one long trajectory for training, one for validation, one for testing.
     5. Compute the normalisation numbers (average and spread of every variable) from the TRAINING
        trajectory only, so the model sees numbers of about size 1.
@@ -30,19 +30,20 @@ import torch
 
 from tether.console import progress_bar
 from tether.input_signals import make_inputs
+from tether.simulation_methods import SIMULATION_METHODS, one_small_step
 
 
 # ==========================================================================================================
 # 1. Simulating the true system
 # ==========================================================================================================
-def read_simulation_settings(system):
+def read_simulation_settings(system, method=None):
     """
     How the true system is simulated, from the `simulation` block of config.yaml.
 
     The block is optional. Without it: forward Euler, one step per time step, no lower limits.
 
         simulation:
-          method: runge_kutta_4       # euler or runge_kutta_4
+          method: runge_kutta_4       # euler | midpoint | heun | runge_kutta_3 | runge_kutta_4
           substeps: 10                # small steps inside one time step
           lower_limits:               # optional: a state never goes below this (for example a quantity >= 0)
             some_state: 0.0
@@ -50,11 +51,14 @@ def read_simulation_settings(system):
     Parameters
     ----------
     system : System
+    method : str or None
+        A simulation method that replaces the one in config.yaml (from --simulation-method).
+        None = the method in config.yaml.
 
     Returns
     -------
     dict with
-        "method"        "euler" or "runge_kutta_4"
+        "method"        one of SIMULATION_METHODS (see simulation_methods.py)
         "substeps"      int
         "lower_limits"  list (one entry per state, None = no limit for that state)
 
@@ -62,13 +66,23 @@ def read_simulation_settings(system):
     -------
         simulation = read_simulation_settings(system)
         print(simulation["method"])     # "euler" when config.yaml has no simulation block
+
+        simulation = read_simulation_settings(system, method="heun")
+        print(simulation["method"])     # "heun", whatever config.yaml says
     """
     block = system.settings.get("simulation")
     if block is None:
         block = {}
 
-    # Step 1: method and number of small steps
-    method = str(block.get("method", "euler"))
+    # Step 1: method (the command-line one wins) and number of small steps
+    if method is None:
+        method = str(block.get("method", "euler"))
+    else:
+        method = str(method)
+
+    if method not in SIMULATION_METHODS:
+        raise ValueError(f"\n\nPROBLEM: simulation method '{method}' is unknown. Choose one of {SIMULATION_METHODS}.\n")
+
     substeps = int(block.get("substeps", 1))
 
     # Step 2: one lower limit per state (None where there is no limit)
@@ -133,16 +147,9 @@ def simulate_one_step(equation, state, control, time_step, simulation=None):
     Move the true system forward by ONE time step.
 
     The control input is held constant during the whole time step. The time step is split into
-    `substeps` small steps of size h = time_step / substeps. One small step is:
-
-        forward Euler:      next = state + h x rate(state)
-
-        Runge-Kutta 4:      k1 = rate(state)
-                            k2 = rate(state + h/2 x k1)
-                            k3 = rate(state + h/2 x k2)
-                            k4 = rate(state + h x k3)
-                            next = state + h/6 x (k1 + 2 k2 + 2 k3 + k4)
-                            (more accurate: it looks at the slope four times per small step)
+    `substeps` small steps of size h = time_step / substeps. One small step uses the chosen method
+    (euler, midpoint, heun, runge_kutta_3 or runge_kutta_4; the formulas are in simulation_methods.py).
+    For example, forward Euler is   next = state + h x rate(state).
 
     After every small step the lower limits are applied (if any).
 
@@ -173,23 +180,16 @@ def simulate_one_step(equation, state, control, time_step, simulation=None):
 
     substeps = simulation["substeps"]
     small_step = time_step / substeps
+    method = simulation["method"]
     current = state
 
-    for _ in range(substeps):
-        if simulation["method"] == "runge_kutta_4":
-            # the four slopes
-            k1 = rates_of_change(equation, current, control)
-            k2 = rates_of_change(equation, current + 0.5 * small_step * k1, control)
-            k3 = rates_of_change(equation, current + 0.5 * small_step * k2, control)
-            k4 = rates_of_change(equation, current + small_step * k3, control)
+    # The rate of change for a given state, with this step's control input held fixed
+    def rate(some_state):
+        return rates_of_change(equation, some_state, control)
 
-            # their weighted average
-            weighted_sum = k1 + 2 * k2 + 2 * k3 + k4
-            current = current + small_step / 6.0 * weighted_sum
-        else:
-            # forward Euler
-            rates = rates_of_change(equation, current, control)
-            current = current + small_step * rates
+    for _ in range(substeps):
+        # one small step with the chosen method (simulation_methods.py)
+        current = one_small_step(method, rate, current, small_step)
 
         # keep every state above its lower limit
         if any(limit is not None for limit in simulation["lower_limits"]):
@@ -251,6 +251,35 @@ def simulate_trajectory(equation, start_state, inputs, time_step, simulation=Non
                 f"smaller in config.yaml.")
 
     return states
+
+
+def resimulate_with_method(system, states, inputs, method):
+    """
+    Simulate an existing trajectory AGAIN with another simulation method: the same starting state and the
+    same inputs, only the stepping method changes (substeps and lower limits stay as in config.yaml).
+
+    Used by --task predict --simulation-method ..., to test a trained model on data made by a different
+    simulator than the one it was trained on.
+
+    Parameters
+    ----------
+    system : System
+    states : NumPy array [steps + 1, number_of_states]   (only row 0, the start, is used)
+    inputs : NumPy array [steps, number_of_inputs]
+    method : str   one of SIMULATION_METHODS
+
+    Returns
+    -------
+    NumPy array [steps + 1, number_of_states]
+
+    Example
+    -------
+        new_states = resimulate_with_method(system, states, inputs, "heun")
+    """
+    simulation = read_simulation_settings(system, method=method)
+    start_state = states[0]
+    new_states = simulate_trajectory(system.equation, start_state, inputs, system.time_step, simulation)
+    return new_states
 
 
 # ==========================================================================================================

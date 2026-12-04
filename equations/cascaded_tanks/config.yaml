@@ -60,6 +60,8 @@ data:
 # ---------------------------------------------------------------------------------------------------------
 simulation:
   method: runge_kutta_4          # fourth-order Runge-Kutta
+                                 # all methods: euler | midpoint | heun | runge_kutta_3 | runge_kutta_4
+                                 # (can be changed for one run with --simulation-method)
   substeps: 20                   # 20 small steps of 0.2 s inside every 4 s sample (the overflow switch is steep)
   lower_limits:                  # a water level can never be negative
     upper_level: 0.0

@@ -28,6 +28,7 @@ from pathlib import Path
 import yaml
 
 from tether.input_signals import SIGNAL_TYPES
+from tether.simulation_methods import SIMULATION_METHODS
 
 
 class System:
@@ -296,8 +297,8 @@ def check_config(settings, state_names, input_names):
     simulation = settings.get("simulation")
     if simulation is not None:
         method = simulation.get("method", "euler")
-        if method not in ["euler", "runge_kutta_4"]:
-            stop(f"In {file_name}, simulation.method must be euler or runge_kutta_4 (found '{method}').")
+        if method not in SIMULATION_METHODS:
+            stop(f"In {file_name}, simulation.method must be one of {SIMULATION_METHODS} (found '{method}').")
         if int(simulation.get("substeps", 1)) < 1:
             stop(f"In {file_name}, simulation.substeps must be at least 1.")
         limits = simulation.get("lower_limits")
