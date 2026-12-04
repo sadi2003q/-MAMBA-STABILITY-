@@ -12,7 +12,6 @@ python run.py \
     --system cascaded_tanks \
     --task train \
     --device cpu \
-    --quick yes
 ```
 
 ## Run 1: Train
@@ -24,8 +23,7 @@ Then tests the trained model at 10, 20, 50 and 100 samples ahead (40 to 400 seco
 python run.py \
     --system cascaded_tanks \
     --task train \
-    --device cpu \
-    --quick no
+    --device cpu
 ```
 
 ## Run 2: Predict on new test data (seed 777)
@@ -38,7 +36,6 @@ python run.py \
     --system cascaded_tanks \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 777
 ```
@@ -52,7 +49,6 @@ python run.py \
     --system cascaded_tanks \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 778
 ```
@@ -67,7 +63,6 @@ python run.py \
     --system cascaded_tanks \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 779
 ```
@@ -83,7 +78,6 @@ python run.py \
     --system cascaded_tanks \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 777 \
     --input-signal step_and_hold
