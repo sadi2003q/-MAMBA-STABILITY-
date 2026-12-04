@@ -1,4 +1,4 @@
-# Van der Pol oscillator: the 6 runs
+# Van der Pol oscillator: the 9 runs
 
 ## Run 1: Train
 
@@ -76,7 +76,7 @@ python run.py \
 
 ## Run 6: Model predictive control
 
-Uses the trained Tether model to steer the oscillator to rest from 100 starting points.
+Uses the trained Tether model to steer the oscillator to rest from 100 starting points (seed 2026 in control.yaml).
 Compares it with no control and with the same controller using the true equation.
 
 ```bash
@@ -85,4 +85,46 @@ python run.py \
     --task control \
     --device cpu \
     --quick no
+```
+
+## Run 7: Model predictive control from new starting points (seed 777)
+
+Same control test as Run 6, from 100 brand-new starting points chosen by seed 777.
+All three controllers start from the same new points, so the comparison stays fair.
+
+```bash
+python run.py \
+    --system van_der_pol \
+    --task control \
+    --device cpu \
+    --quick no \
+    --start-seed 777
+```
+
+## Run 8: Model predictive control from new starting points (seed 778)
+
+Same control test as Run 6, from a second set of brand-new starting points (seed 778).
+Shows whether the control result holds from different starting points.
+
+```bash
+python run.py \
+    --system van_der_pol \
+    --task control \
+    --device cpu \
+    --quick no \
+    --start-seed 778
+```
+
+## Run 9: Model predictive control from new starting points (seed 779)
+
+Same control test as Run 6, from a third set of brand-new starting points (seed 779).
+Together, Runs 6 to 9 show how much the control result changes from one set of starting points to another.
+
+```bash
+python run.py \
+    --system van_der_pol \
+    --task control \
+    --device cpu \
+    --quick no \
+    --start-seed 779
 ```

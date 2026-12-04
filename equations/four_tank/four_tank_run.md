@@ -6,7 +6,7 @@ Trains Tether on the four-tank data with chains that grow from 5 to 50 steps.
 Then tests the trained model at 10, 20, 50 and 100 steps ahead.
 
 ```bash
-python ~/Coding/mamba-stability/run.py \
+python run.py \
     --system four_tank \
     --task train \
     --device cpu \
@@ -19,7 +19,7 @@ Loads the newest trained model (no training) and tests it on a brand-new traject
 Seed 777 decides the random starting water levels and the random pump inputs of that trajectory.
 
 ```bash
-python ~/Coding/mamba-stability/run.py \
+python run.py \
     --system four_tank \
     --task predict \
     --device cpu \
@@ -34,7 +34,7 @@ Same test as Run 2, on a second brand-new trajectory (seed 778).
 Shows whether the result holds on different data.
 
 ```bash
-python ~/Coding/mamba-stability/run.py \
+python run.py \
     --system four_tank \
     --task predict \
     --device cpu \
@@ -49,7 +49,7 @@ Same test as Run 2, on a third brand-new trajectory (seed 779).
 Three seeds together show how much the error changes from one trajectory to another.
 
 ```bash
-python ~/Coding/mamba-stability/run.py \
+python run.py \
     --system four_tank \
     --task predict \
     --device cpu \
@@ -64,7 +64,7 @@ Uses the trained Tether model to bring all four water levels to their goal from 
 Compares it with no control and with the same controller using the true equation (the slowest run, about 25 minutes).
 
 ```bash
-python ~/Coding/mamba-stability/run.py \
+python run.py \
     --system four_tank \
     --task control \
     --device cpu \
