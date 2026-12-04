@@ -227,7 +227,7 @@ python run.py --system van_der_pol --task control --start-seed 777
 | Van der Pol oscillator | `van_der_pol` | forward Euler, time step 0.1 s | multisine, push ±15 |
 | Four-tank process | `four_tank` | Runge-Kutta 4, 10 substeps, time step 5 s, levels ≥ 0 | step and hold, pumps 0–4 |
 | Cart-pole | `cart_pole` | Runge-Kutta 4, 10 substeps, time step 0.1 s | multisine, push ±20 |
-| Cascaded tanks (simulated, prediction only) | `cascaded_tanks` | Runge-Kutta 4, 20 substeps, time step 4 s, levels ≥ 0 | multisine, pump 1–10 V |
+| Cascaded tanks (simulated) | `cascaded_tanks` | Runge-Kutta 4, 20 substeps, time step 4 s, levels ≥ 0 | multisine, pump 1–10 V |
 
 Van der Pol and four-tank follow Cevaal, de Jong and Lazar (2026); the settings they do not report are marked in
 each `config.yaml`. Cart-pole and cascaded tanks use our own settings, also explained in their `config.yaml`.

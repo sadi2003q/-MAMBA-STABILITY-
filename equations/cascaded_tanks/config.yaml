@@ -1,5 +1,6 @@
 # Cascaded tanks (simulated) — every knob for making data, the model, training and testing.
-# Prediction only: in the plan this system is the "real measured data" test, which has no control part.
+# In the plan this system is the "real measured data" test (prediction only); a control part (control.yaml)
+# was added on 4 Dec 2026, to disclose.
 #
 # Matched to the Schoukens and Noël benchmark where it is known: sampling time 4 s, pump and levels in volts
 # (0 to 10), a multisine pump signal with frequencies up to 0.0144 hertz.

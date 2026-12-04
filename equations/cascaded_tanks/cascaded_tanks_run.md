@@ -1,7 +1,7 @@
-# Cascaded tanks (simulated): the 6 runs
+# Cascaded tanks (simulated): the 10 runs
 
-Prediction only (no control.yaml): in the plan this system tests prediction, not control.
-Run 0 first. Then Run 1 (train), because every predict run uses the NEWEST trained cascaded-tanks model.
+Run 0 first. Then Run 1 (train), because every predict and control run uses the NEWEST trained
+cascaded-tanks model. Runs 6 to 9 (control) were added on 4 Dec 2026; the plan had prediction only.
 
 ## Run 0: Quick code check (never read its numbers)
 
@@ -12,6 +12,7 @@ python run.py \
     --system cascaded_tanks \
     --task train \
     --device cpu \
+    --quick yes
 ```
 
 ## Run 1: Train
@@ -23,7 +24,7 @@ Then tests the trained model at 10, 20, 50 and 100 samples ahead (40 to 400 seco
 python run.py \
     --system cascaded_tanks \
     --task train \
-    --device cpu
+    --device cpu \
 ```
 
 ## Run 2: Predict on new test data (seed 777)
@@ -81,4 +82,50 @@ python run.py \
     --new-test-data yes \
     --test-seed 777 \
     --input-signal step_and_hold
+```
+
+## Run 6: Model predictive control (hold the lower tank at 7.438 V)
+
+Uses the trained Tether model to bring the lower tank to its goal level with the pump, from 100 starting
+levels (seed 2026 in control.yaml). Compares it with no control and with the same controller using the true
+equation. Check the true-equation line first: if it does not bring all 100 starts to rest, the solver settings
+need fixing before Tether's result means anything.
+
+```bash
+python run.py \
+    --system cascaded_tanks \
+    --task control \
+    --device cpu
+```
+
+## Run 7: Model predictive control from new starting points (seed 777)
+
+```bash
+python run.py \
+    --system cascaded_tanks \
+    --task control \
+    --device cpu \
+    --start-seed 777
+```
+
+## Run 8: Model predictive control from new starting points (seed 778)
+
+```bash
+python run.py \
+    --system cascaded_tanks \
+    --task control \
+    --device cpu \
+    --start-seed 778
+```
+
+## Run 9: Model predictive control from new starting points (seed 779)
+
+Together, Runs 6 to 9 show how much the control result changes from one set of starting points to another.
+
+```bash
+python run.py \
+    --system cascaded_tanks \
+    --task control \
+    --device cpu \
+    --start-seed 779
 ```

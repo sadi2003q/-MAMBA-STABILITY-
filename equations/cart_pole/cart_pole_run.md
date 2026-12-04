@@ -23,7 +23,7 @@ Then tests the trained model at 10, 20, 50 and 100 steps ahead.
 python run.py \
     --system cart_pole \
     --task train \
-    --device cpu 
+    --device cpu
 ```
 
 ## Run 2: Predict on new test data (seed 777)
@@ -92,7 +92,7 @@ Compares it with no control (the pole falls) and with the same controller using 
 python run.py \
     --system cart_pole \
     --task control \
-    --device cpu \
+    --device cpu
 ```
 
 ## Run 7: Model predictive control from new starting points (seed 777)

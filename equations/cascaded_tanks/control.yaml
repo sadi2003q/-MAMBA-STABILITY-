@@ -1,0 +1,76 @@
+# Cascaded tanks (simulated) — model predictive control: hold the LOWER tank at a target level with the pump.
+#
+# The lower tank level is what the real benchmark measures, so it is the level we score.
+# Not in the original plan (there this system was prediction only); added on 4 Dec 2026 — to disclose.
+# Every value below is OUR OWN CHOICE (no published control set-up exists for this benchmark), fixed before
+# any run.
+#
+# The goal is the steady state for a pump voltage of 5 V (no overflow there):
+#     upper level = (k_pump x 5 / k_upper)^2          = (0.15 / 0.06)^2   = 6.25 V
+#     lower level = (k_middle / k_lower)^2 x upper   = (0.06 / 0.055)^2 x 6.25 = 7.438 V
+#
+# Check before fixing these values (true equation only, no Tether, 4 Dec 2026): a planner with the true
+# equation, these weights and a 20-step horizon, solved to the end by a standard optimiser (not the Adam
+# solver below), brought every tested start to the goal (final distance below 0.0001 after 100 steps).
+# The Adam solver here does only 20 rounds per plan, so the "true equation" controller in the real run is the
+# fair reference, not that check.
+
+# ---------------------------------------------------------------------------------------------------------
+# The task
+# ---------------------------------------------------------------------------------------------------------
+task:
+  goal_state:                    # the steady state for a pump voltage of 5 V (volts)
+    upper_level: 6.25
+    lower_level: 7.438
+  scored_state: lower_level      # tracking error = sum over time of (lower level - goal)^2
+
+  number_of_starts: 100
+  start_seed: 2026               # the same starting points for every controller
+  start_range:                   # inside the levels the training data covered (upper 2.8-9.95, lower 4.9-9.9)
+    upper_level: [3.0, 9.0]
+    lower_level: [5.0, 9.5]
+
+  steps: 150                     # 150 x 4 s = 600 s (about five tank time constants)
+  rest_distance: 0.05            # "at rest" = distance to the goal (both levels) below 0.05 V at the end
+  timing_steps: 30
+
+# ---------------------------------------------------------------------------------------------------------
+# The planner
+# ---------------------------------------------------------------------------------------------------------
+planner:
+  planning_horizon: 20           # 20 x 4 s = 80 s ahead (the lower tank reacts slowly, through the upper one)
+
+  state_weights:                 # penalty on (level - goal)^2 at planned steps 1 .. 19
+    upper_level: 10.0            # a small weight: the upper tank only matters through the lower one
+    lower_level: 100.0           # the measured level matters most
+  final_state_weights:           # penalty at the last planned step (20): the same as the step weights
+    upper_level: 10.0
+    lower_level: 100.0
+  input_change_weights:          # penalty on the change of the pump voltage from one step to the next
+    pump: 1.0
+  input_limits:                  # the training data used 1 to 10 V
+    pump: [1.0, 10.0]
+
+  # --- solver (Adam on the planned pump voltages) ---
+  solver_rounds: 20
+  solver_rounds_first_plan: 50
+  solver_step_size: 0.2          # between Van der Pol's 0.5 (range 30) and four-tank's 0.1 (range 4); range here is 9
+  threads: 1
+
+  # --- offset-free correction (the same as the other systems) ---
+  offset_free: true
+  offset_filter: 0.5
+
+# ---------------------------------------------------------------------------------------------------------
+# Pass rules for the Tether controller (fixed BEFORE running)
+# ---------------------------------------------------------------------------------------------------------
+pass_rules:
+  all_reach_rest: true
+  max_error_above_true_percent: 20
+  max_planning_seconds: 4.0      # below the 4 s sampling time
+
+# ---------------------------------------------------------------------------------------------------------
+# Check Tether's predictions on test data before control starts
+# ---------------------------------------------------------------------------------------------------------
+predictor_check:
+  windows: 200
