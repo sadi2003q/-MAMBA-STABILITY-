@@ -1,11 +1,7 @@
-outputs/
 __pycache__/
 *.pyc
 .DS_Store
-checkpoint*.pt
-.ipynb_checkpoints/
-# trained seed-0 models used by Stage 2 (small, kept so the analysis runs without a training session)
-!models/seed0/**/checkpoint.pt
 .idea/
-# quick (code-check) runs of the Tether library are never kept
+.ipynb_checkpoints/
+# quick (code-check) runs are never kept
 results/**/*_quick/

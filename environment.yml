@@ -1,8 +1,20 @@
-name: mamba-cert
+# Conda environment for Tether (home Ubuntu machine or laptop).
+#   conda env create -f environment.yml
+#   conda activate tether
+#
+# Kaggle has no conda, but every library below is already installed there, so nothing needs installing.
+# On any other machine without conda:
+#   pip install torch numpy matplotlib pyyaml tqdm
+
+name: tether
 channels:
   - conda-forge
 dependencies:
   - python=3.11
   - pip
   - pip:
-      - -r requirements.txt
+      - torch>=2.2
+      - numpy
+      - matplotlib
+      - pyyaml
+      - tqdm
