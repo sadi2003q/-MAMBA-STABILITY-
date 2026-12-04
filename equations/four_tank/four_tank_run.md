@@ -9,7 +9,7 @@ Then tests the trained model at 10, 20, 50 and 100 steps ahead.
 python run.py \
     --system four_tank \
     --task train \
-    --device cpu \
+    --device cpu 
 ```
 
 ## Run 2: Predict on new test data (seed 777)
@@ -63,5 +63,5 @@ Compares it with no control and with the same controller using the true equation
 python run.py \
     --system four_tank \
     --task control \
-    --device cpu \
+    --device cpu 
 ```
