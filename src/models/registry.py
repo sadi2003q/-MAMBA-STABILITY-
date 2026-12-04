@@ -34,7 +34,15 @@ def build_core(model_cfg: dict, in_dim: int):
     raise ValueError(f"Unknown model '{name}'. Known: ssm_minimal, mamba_full, lstm, gru, mlp, chain_mamba.")
 
 
-def build_model(cfg: dict, n_x: int = 2, n_u: int = 1) -> DynamicsModel:
+def build_model(cfg: dict, n_x: int | None = None, n_u: int | None = None) -> DynamicsModel:
+    # The number of states and inputs comes from the system in the config
+    # (Van der Pol: 2 states, 1 input; four-tank: 4 levels, 2 pumps), unless given.
+    from src.systems import system_class
+    chosen_system = system_class(cfg)
+    if n_x is None:
+        n_x = chosen_system.n_x
+    if n_u is None:
+        n_u = chosen_system.n_u
     core = build_core(cfg["model"], DynamicsModel.in_dim(n_x, n_u))
     readout = cfg.get("readout", {}) or {}
     return DynamicsModel(core, n_x, n_u, clamp=cfg.get("training", {}).get("clamp_state", 50.0),

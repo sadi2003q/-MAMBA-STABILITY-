@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from src.systems.vanderpol import VanDerPol
+from src.systems import make_system
 
 
 def multisine(n: int, dt: float, f_min: float, f_max: float, harmonics: int, peak: float,
@@ -121,20 +121,67 @@ class Split:
     starts: np.ndarray     # window start indices into x
 
 
-def _trajectory(system: VanDerPol, n: int, data_cfg: dict, rng: np.random.Generator):
+def piecewise_constant(n: int, n_u: int, low, high, hold_min: int, hold_max: int,
+                       rng: np.random.Generator) -> np.ndarray:
     """
-    Make ONE long trajectory of the Van der Pol system.
+    A "step and hold" input: each input jumps to a new random level, holds it for a random number of steps
+    (hold_min to hold_max), then jumps again. Used for the four-tank process (a pump holds a flow for a while).
+
+    The order of random draws matches the earlier four-tank experiments: all of input 1 first, then input 2;
+    inside one input, the hold length is drawn before the level.
+
+    Returns:
+        u   shape (n, n_u)
+    """
+    u = np.empty((n, n_u))
+
+    for j in range(n_u):
+        k = 0
+        while k < n:
+            # Step 1: how long this level is held
+            hold = int(rng.integers(hold_min, hold_max + 1))
+
+            # Step 2: the level, evenly between this input's low and high value
+            level = rng.uniform(low[j], high[j])
+
+            # Step 3: fill it in (the last piece may be cut short)
+            u[k:k + hold, j] = level
+            k = k + hold
+
+    return u
+
+
+def _trajectory(system, n: int, data_cfg: dict, rng: np.random.Generator):
+    """
+    Make ONE long trajectory of the true system (Van der Pol or four-tank).
 
     What it does:
-        1. builds a wiggly control input u (a multisine)
+        1. builds the control input u (a multisine, or a step-and-hold signal for the four-tank process)
         2. picks a random starting state x0
         3. simulates the true system pushed by u
 
     Returns:
         x          the simulated states (one row per time step)
-        u_column   the control input as a column, shape (n, 1)
+        u_column   the control input, one column per input, shape (n, number of inputs)
     """
 
+    # Four-tank process: step-and-hold pump flows (data.input_signal: piecewise_constant)
+    if data_cfg.get("input_signal", "multisine") == "piecewise_constant":
+        # Step 1: the step-and-hold settings
+        settings = data_cfg["piecewise_constant"]
+
+        # Step 2: the input signal, shape (n, number of inputs)
+        u_table = piecewise_constant(n, system.n_u, settings["low"], settings["high"],
+                                     settings["hold_min"], settings["hold_max"], rng)
+
+        # Step 3: a random starting state between the low and high limits
+        x0 = rng.uniform(data_cfg["initial_state_low"], data_cfg["initial_state_high"])
+
+        # Step 4: simulate
+        x = system.simulate(x0, u_table)
+        return x, u_table
+
+    # Van der Pol: a multisine (unchanged from before)
     # Step 1: read the multisine settings from the config
     multisine_settings = data_cfg["multisine"]
     f_min = multisine_settings["f_min"]
@@ -229,9 +276,9 @@ def build_data(cfg: dict) -> dict:
     is trained and tested on exactly the same data.
     """
 
-    # Step 1: read the data settings and create the true system
+    # Step 1: read the data settings and create the true system (named in the config: vanderpol or four_tank)
     data_cfg = cfg["data"]
-    system = VanDerPol.from_config(cfg)
+    system = make_system(cfg)
 
     # Step 2: create the random generator used for the trajectories
     data_seed = data_cfg["data_seed"]

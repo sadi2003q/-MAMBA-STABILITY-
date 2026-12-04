@@ -114,3 +114,15 @@ Dated record of what was decided and why. Newest last.
 - **Diagnosis on the new models** `configs/analysis/arxiv_diagnosis.yaml` and `arxiv_followup.yaml`: the Stage 2 and Stage 2b questions and rules, unchanged, on the processor-trained models (old-training Mamba and Long Short-Term Memory network from exp01d, then our predictor and every anchor + new-training rival). New prediction: the memory-removed predictor's step-to-step correlation of one-step mistakes is below the full Mamba's with the same anchor and recipe.
 - **Closed-loop rivals.** The step-1c control test (`mpc01c_offset_free`, unchanged) is also run with Chain-Mamba with memory, the gated recurrent unit, the Long Short-Term Memory network, the multilayer perceptron and the original Mamba, each with the anchor and the new training, through `--checkpoint`. Same starts, solver, offset-free correction and decision rule. Models with memory start every plan with an empty memory (as in Cevaal et al.); the warm-up option is a full-paper item. Must be disclosed: steps 1b and 1c were added after the step-1 result.
 - **Fixes.** `src/utils/summary.py`: in ablation-type experiments, arms with `role: control` now count towards the decision (exp04 printed a wrong "NOT worth confirming"; only exp04 is affected). `tools/diagnose_errors.py`: plain names for Chain-Mamba, the memory-removed predictor, the gated recurrent unit and the multilayer perceptron (labels only, no calculation changed).
+
+## 4 December 2026 — branch layout and fair four-tank baselines (exp06)
+
+- Repository cleaned to three branches: `main` (Tether library + equations only), `experiments` (this branch:
+  library copy + all research code), `testing` (copy of main). Old branches kept as `archive/<name>` tags.
+- The four-tank process was ported into the research code (`src/systems/four_tank.py`,
+  `configs/systems/four_tank.yaml`, step-and-hold input in `src/data/datasets.py`), copied unchanged from
+  the archived chain-mamba branch, whose data the Tether library reproduces (0.00229 against 0.0023).
+- exp06 added BEFORE any result: the archived four-tank Long Short-Term Memory network had no anchor (unfair),
+  and the gated recurrent unit and full Mamba with the anchor were never run there. exp06 gives the four-tank
+  process exactly the Van der Pol fair baselines (exp03b, exp03c, exp03d) plus Chain-Mamba with memory.
+- `run_all_experiments.sh` runs every experiment of the paper (Tether library, exp06, the arXiv Van der Pol set).

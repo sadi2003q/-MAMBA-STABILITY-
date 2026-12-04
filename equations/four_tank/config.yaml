@@ -1,0 +1,132 @@
+# Four-tank (quadruple-tank) process — every knob for making data, the model, training and testing.
+# Matched to Cevaal, de Jong and Lazar (2026), Section VI.B, Equation 33 and Table 5: sampling time 5 s,
+# pump flows between 0 and 4 (their control limits), all four levels measured.
+#
+# OUR OWN CHOICES (their paper does not report them; to disclose):
+#   - pump hold times of 10 to 60 samples (50 to 300 s, around the tanks' time constants of about 3 minutes)
+#   - starting levels drawn evenly between 0.1 and 1.2 m
+#   - 40,000 training samples (they used 80,000): change data.training_steps to 80000 to match them
+#
+# With these values the earlier archived four-tank run gave (memory-removed model, seed 0, processor):
+# 50-step chained error 0.0023, 3,368 parameters.
+
+# ---------------------------------------------------------------------------------------------------------
+# Data: made automatically from equation.py
+# ---------------------------------------------------------------------------------------------------------
+data:
+  time_step: 5.0                 # seconds between two samples
+
+  start_range:                   # each simulated trajectory starts with levels inside these ranges (metres)
+    level_1: [0.1, 1.2]
+    level_2: [0.1, 1.2]
+    level_3: [0.1, 1.2]
+    level_4: [0.1, 1.2]
+
+  input_centre:                  # pump flows are drawn between centre - amplitude and centre + amplitude,
+    pump_1: 2.0                  # that is between 0 and 4 cubic metres per hour
+    pump_2: 2.0
+  input_amplitude:
+    pump_1: 2.0
+    pump_2: 2.0
+
+  input_signal:                  # the made-up input used to CREATE the training data
+    type: step_and_hold          # multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
+                                 # (can be changed for one run with --input-signal)
+
+    # The knobs of every type. Only the chosen type's knobs are used; all are optional (defaults exist).
+    multisine:                   # many sine waves added together
+      lowest_frequency: 0.0002   # hertz
+      highest_frequency: 0.098   # hertz (the fastest a time step of 5 s can show is 0.1)
+      number_of_waves: 30
+      spacing: linear
+    step_and_hold:               # a pump flow held for a while, then a jump   <- USED (reproduces the archive)
+      hold_min: 10               # samples (50 s)
+      hold_max: 60               # samples (300 s)
+    binary_switching:            # pump flow jumps between only 0 and 4
+      hold_min: 10
+      hold_max: 60
+    chirp:                       # one sine wave that gets steadily faster, sweep after sweep
+      start_frequency: 0.0002    # hertz
+      end_frequency: 0.01        # hertz
+      sweep_steps: 500           # steps per sweep (2,500 s)
+    random_each_step: {}         # a new random flow every sample (no knobs)
+    custom:                      # your own function in equation.py
+      function: make_input_signal
+
+  training_steps: 40000          # Cevaal et al. used 80,000
+  validation_steps: 10000
+  test_steps: 10000
+  data_seed: 12345
+
+# ---------------------------------------------------------------------------------------------------------
+# Simulation of the true system
+# ---------------------------------------------------------------------------------------------------------
+simulation:
+  method: runge_kutta_4          # fourth-order Runge-Kutta (more accurate than Euler)
+  substeps: 10                   # 10 small steps of 0.5 s inside every 5 s sample
+  lower_limits:                  # a water level can never be negative
+    level_1: 0.0
+    level_2: 0.0
+    level_3: 0.0
+    level_4: 0.0
+
+# ---------------------------------------------------------------------------------------------------------
+# Model: Tether (3,368 parameters with these sizes and 4 levels + 2 pumps)
+# ---------------------------------------------------------------------------------------------------------
+model:
+  width: 12
+  layers: 2
+  hidden_width: 44
+
+# ---------------------------------------------------------------------------------------------------------
+# Training: Progressive Horizon Training (the same recipe as Van der Pol)
+# ---------------------------------------------------------------------------------------------------------
+training:
+  seed: 0
+
+  # --- the horizon knobs ---
+  horizon_start: 5
+  horizon_final: 50
+  horizon_growth_epochs: 25
+  one_step_loss_weight: 0.5
+
+  # --- the usual training knobs ---
+  epochs: 80
+  batch_size: 128
+  learning_rate: 0.002
+  warmup_epochs: 3
+  final_learning_rate_fraction: 0.01
+  weight_decay: 0.00001
+  gradient_clip: 1.0
+
+  # --- windows cut from the trajectories ---
+  context_steps: 10
+  window_stride: 5
+
+  # --- safety ---
+  state_clamp: 50.0
+  max_bad_batch_fraction: 0.5
+
+# ---------------------------------------------------------------------------------------------------------
+# Prediction test
+# ---------------------------------------------------------------------------------------------------------
+prediction:
+  horizons_to_test: [10, 20, 50, 100]
+  max_test_windows: 2000
+
+  # A BRAND-NEW test trajectory (used by --task predict only; or switch it on with --new-test-data yes)
+  new_test_data:
+    use: false
+    seed: 777
+    steps: 10000
+    start_range:
+      level_1: [0.1, 1.2]
+      level_2: [0.1, 1.2]
+      level_3: [0.1, 1.2]
+      level_4: [0.1, 1.2]
+    input_amplitude:
+      pump_1: 2.0
+      pump_2: 2.0
+    input_signal: null           # null = the training signal; or a type such as chirp (also --input-signal)
+
+device: cpu

@@ -1,3 +1,45 @@
+# Experiments branch — every experiment of the Tether paper
+
+This branch holds **everything needed to rerun every experiment**. The `main` branch holds only the
+clean Tether library and the system equations.
+
+| Branch | What it holds |
+|---|---|
+| `main` | the Tether library (`tether/`), the systems (`equations/`) and `run.py` |
+| `experiments` (this one) | a copy of the library **plus** all research code: baselines, Mamba variants, ablations, diagnosis, model predictive control, analysis |
+| `testing` | a copy of `main` for trying changes before they go to `main` |
+
+Old branches are kept as tags (`archive/<name>`); bring one back with
+`git push origin archive/<name>:refs/heads/<name>`.
+
+## Run everything
+
+```
+bash run_all_experiments.sh
+```
+
+or one part at a time:
+
+```
+bash run_all_experiments.sh tether        # Tether library: both systems, train, predict, control (~1 h)
+bash run_all_experiments.sh four_tank     # fair four-tank baselines, research code (~1 h)
+bash run_all_experiments.sh vanderpol     # every Van der Pol research experiment (~4-6 h)
+```
+
+Code check first (tiny runs, numbers mean nothing): `QUICK=yes bash run_all_experiments.sh`.
+Every step's output is also saved in `outputs/run_all_logs/`; failed steps are listed at the end.
+
+| Part | Results |
+|---|---|
+| Tether library | `results/van_der_pol/` and `results/four_tank/` (each run: `summary.md`, `plots/`) |
+| Four-tank baselines | `outputs/exp06_four_tank_fair_baselines/summary.md` |
+| Van der Pol experiments | `outputs/arxiv_seed0/summary.md` (every table) |
+
+The copy of the library here (`tether/`, `equations/`, `run.py`) must stay identical to `main`.
+When the library changes on `main`, copy it here too.
+
+---
+
 # Does a Built-In Stability Guarantee Make a Learned Controller Safe?
 ## Research Proposal and Project Brief — Stability Certificates of Selective State-Space Models (Mamba) in Closed-Loop Model Predictive Control
 
