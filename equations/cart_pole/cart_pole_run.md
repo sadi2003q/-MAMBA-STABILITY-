@@ -23,8 +23,7 @@ Then tests the trained model at 10, 20, 50 and 100 steps ahead.
 python run.py \
     --system cart_pole \
     --task train \
-    --device cpu \
-    --quick no
+    --device cpu
 ```
 
 ## Run 2: Predict on new test data (seed 777)
@@ -37,7 +36,6 @@ python run.py \
     --system cart_pole \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 777
 ```
@@ -51,7 +49,6 @@ python run.py \
     --system cart_pole \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 778
 ```
@@ -66,7 +63,6 @@ python run.py \
     --system cart_pole \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 779
 ```
@@ -81,7 +77,6 @@ python run.py \
     --system cart_pole \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 777 \
     --input-signal chirp
@@ -97,8 +92,7 @@ Compares it with no control (the pole falls) and with the same controller using 
 python run.py \
     --system cart_pole \
     --task control \
-    --device cpu \
-    --quick no
+    --device cpu
 ```
 
 ## Run 7: Model predictive control from new starting points (seed 777)
@@ -110,7 +104,6 @@ python run.py \
     --system cart_pole \
     --task control \
     --device cpu \
-    --quick no \
     --start-seed 777
 ```
 
@@ -123,7 +116,6 @@ python run.py \
     --system cart_pole \
     --task control \
     --device cpu \
-    --quick no \
     --start-seed 778
 ```
 
@@ -137,6 +129,5 @@ python run.py \
     --system cart_pole \
     --task control \
     --device cpu \
-    --quick no \
     --start-seed 779
 ```
