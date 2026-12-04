@@ -10,7 +10,6 @@ python run.py \
     --system four_tank \
     --task train \
     --device cpu \
-    --quick no
 ```
 
 ## Run 2: Predict on new test data (seed 777)
@@ -23,7 +22,6 @@ python run.py \
     --system four_tank \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 777
 ```
@@ -38,7 +36,6 @@ python run.py \
     --system four_tank \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 778
 ```
@@ -53,7 +50,6 @@ python run.py \
     --system four_tank \
     --task predict \
     --device cpu \
-    --quick no \
     --new-test-data yes \
     --test-seed 779
 ```
@@ -68,5 +64,4 @@ python run.py \
     --system four_tank \
     --task control \
     --device cpu \
-    --quick no
 ```
