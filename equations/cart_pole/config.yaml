@@ -1,0 +1,129 @@
+# Cart-pole — every knob for making data, the model, training and testing.
+# This system has no Cevaal et al. set-up, so every value below is OUR OWN CHOICE (to disclose), fixed on
+# 4 Dec 2026 before any training run.
+#
+# How the data values were chosen (a check of the true equation only, no training, 4 Dec 2026):
+#   time step 0.1 s, multisine push between -20 and +20 newtons (0.05 to 2 hertz), 40,000 steps:
+#     cart position stayed within about -7 m .. +7 m (the cart friction in equation.py keeps it bounded)
+#     the pole swung over the top again and again; it was near upright (cosine above 0.95) about 2-4% of
+#     the time, and near upright AND slow (spin below 1.5 radians per second) about 1% of the time
+#   With a push limit of 10 newtons (the OpenAI Gym value) the pole almost never reached the top (0.02%),
+#   so the model would never see the upright region it must balance in. That is why the limit is 20.
+#   Risk (honest): the upright-and-slow region is only about 1% of the data, so balancing control is the
+#   hard part of this system.
+
+# ---------------------------------------------------------------------------------------------------------
+# Data: made automatically from equation.py
+# ---------------------------------------------------------------------------------------------------------
+data:
+  time_step: 0.1                 # seconds between two steps (the same as Van der Pol)
+
+  start_range:                   # the long trajectory starts near upright, with a small random tilt and motion
+    cart_position: [-0.5, 0.5]   # metres
+    cart_velocity: [-0.5, 0.5]   # metres per second
+    pole_sin: [-0.1, 0.1]        # sine of the tilt (about -6 to +6 degrees)
+    pole_cos: [0.99, 1.0]        # cosine of the tilt (sine and cosine are rescaled to length 1 in equation.py)
+    pole_speed: [-0.5, 0.5]      # radians per second
+
+  input_centre:                  # the push swings around this value ...
+    push: 0.0
+  input_amplitude:               # ... by at most this much (so the push stays between -20 and +20 newtons)
+    push: 20.0
+
+  input_signal:                  # the made-up input used to CREATE the training data
+    type: multisine              # multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
+                                 # (can be changed for one run with --input-signal)
+
+    # The knobs of every type. Only the chosen type's knobs are used; all are optional (defaults exist).
+    multisine:                   # many sine waves added together   <- USED
+      lowest_frequency: 0.05     # hertz (much slower waves would push the cart far along the track)
+      highest_frequency: 2.0     # hertz (the fastest a time step of 0.1 s can show is 5)
+      number_of_waves: 30
+      spacing: linear
+    step_and_hold:               # NOT recommended here: a push held for a long time drives the cart away
+      hold_min: 2                # (the check above saw the cart drift more than 200 m)
+      hold_max: 10
+    binary_switching:            # NOT recommended here, for the same reason
+      hold_min: 2
+      hold_max: 10
+    chirp:                       # one sine wave that gets steadily faster, sweep after sweep
+      start_frequency: 0.05      # hertz
+      end_frequency: 2.0         # hertz
+      sweep_steps: 1000          # steps per sweep (100 s)
+    random_each_step: {}         # a new random push every step (no knobs)
+    custom:                      # your own function in equation.py
+      function: make_input_signal
+
+  training_steps: 40000          # the same as Van der Pol and four-tank
+  validation_steps: 10000        # used to pick the best epoch
+  test_steps: 10000              # used only for the final test
+  data_seed: 12345               # the data is the same for every training seed
+
+# ---------------------------------------------------------------------------------------------------------
+# Simulation of the true system
+# ---------------------------------------------------------------------------------------------------------
+simulation:
+  method: runge_kutta_4          # fourth-order Runge-Kutta: the pole spins fast, Euler would be too rough
+  substeps: 10                   # 10 small steps of 0.01 s inside every 0.1 s step
+                                 # (no lower_limits: every state may be negative)
+
+# ---------------------------------------------------------------------------------------------------------
+# Model: Tether (the same sizes as Van der Pol and four-tank)
+# ---------------------------------------------------------------------------------------------------------
+model:
+  width: 12
+  layers: 2
+  hidden_width: 44
+
+# ---------------------------------------------------------------------------------------------------------
+# Training: Progressive Horizon Training (the same recipe as Van der Pol and four-tank)
+# ---------------------------------------------------------------------------------------------------------
+training:
+  seed: 0
+
+  # --- the horizon knobs ---
+  horizon_start: 5
+  horizon_final: 50              # 50 steps = 5 seconds of chained prediction
+  horizon_growth_epochs: 25
+  one_step_loss_weight: 0.5
+
+  # --- the usual training knobs ---
+  epochs: 80
+  batch_size: 128
+  learning_rate: 0.002
+  warmup_epochs: 3
+  final_learning_rate_fraction: 0.01
+  weight_decay: 0.00001
+  gradient_clip: 1.0
+
+  # --- windows cut from the trajectories ---
+  context_steps: 10
+  window_stride: 5
+
+  # --- safety ---
+  state_clamp: 50.0
+  max_bad_batch_fraction: 0.5
+
+# ---------------------------------------------------------------------------------------------------------
+# Prediction test
+# ---------------------------------------------------------------------------------------------------------
+prediction:
+  horizons_to_test: [10, 20, 50, 100]   # 100 is longer than training: one model, any horizon
+  max_test_windows: 2000
+
+  # A BRAND-NEW test trajectory (used by --task predict only; or switch it on with --new-test-data yes)
+  new_test_data:
+    use: false
+    seed: 777
+    steps: 10000
+    start_range:
+      cart_position: [-0.5, 0.5]
+      cart_velocity: [-0.5, 0.5]
+      pole_sin: [-0.1, 0.1]
+      pole_cos: [0.99, 1.0]
+      pole_speed: [-0.5, 0.5]
+    input_amplitude:
+      push: 20.0
+    input_signal: null           # null = the training signal; or a type such as chirp (also --input-signal)
+
+device: cpu
