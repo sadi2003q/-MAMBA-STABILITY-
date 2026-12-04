@@ -1,0 +1,124 @@
+# Cascaded tanks (simulated) — every knob for making data, the model, training and testing.
+# Prediction only: in the plan this system is the "real measured data" test, which has no control part.
+#
+# Matched to the Schoukens and Noël benchmark where it is known: sampling time 4 s, pump and levels in volts
+# (0 to 10), a multisine pump signal with frequencies up to 0.0144 hertz.
+# OUR OWN CHOICES (to disclose): the numbers in equation.py, the pump range 1 to 10 volts, 10 waves in the
+# multisine, starting levels between 1 and 9 volts, and 40,000 training samples (the real benchmark has only
+# 1,024 measured samples; set data.training_steps to 1024 to try a benchmark-sized record).
+#
+# Check of these values (true equation only, no training, 4 Dec 2026), 40,000 samples:
+#   upper level about 2.8 .. 9.95 volts, lower level about 4.9 .. 9.9 volts,
+#   upper tank overflowing in about 2.4% of the samples, lower tank in about 0.1%.
+
+# ---------------------------------------------------------------------------------------------------------
+# Data: made automatically from equation.py
+# ---------------------------------------------------------------------------------------------------------
+data:
+  time_step: 4.0                 # seconds between two samples (the benchmark's sampling time)
+
+  start_range:                   # starting levels (volts)
+    upper_level: [1.0, 9.0]
+    lower_level: [1.0, 9.0]
+
+  input_centre:                  # the pump voltage swings around this value ...
+    pump: 5.5
+  input_amplitude:               # ... by at most this much (so the pump stays between 1 and 10 volts)
+    pump: 4.5
+
+  input_signal:                  # the made-up input used to CREATE the training data
+    type: multisine              # multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
+                                 # (can be changed for one run with --input-signal)
+
+    # The knobs of every type. Only the chosen type's knobs are used; all are optional (defaults exist).
+    multisine:                   # many sine waves added together   <- USED (the benchmark also uses a multisine)
+      lowest_frequency: 0.0005   # hertz
+      highest_frequency: 0.0144  # hertz (the benchmark's highest frequency)
+      number_of_waves: 10        # fewer waves = bigger swings, so the tanks sometimes overflow
+      spacing: linear
+    step_and_hold:               # a pump voltage held for a while, then a jump
+      hold_min: 10               # samples (40 s)
+      hold_max: 60               # samples (240 s)
+    binary_switching:            # the pump jumps between only 1 and 10 volts
+      hold_min: 10
+      hold_max: 60
+    chirp:                       # one sine wave that gets steadily faster, sweep after sweep
+      start_frequency: 0.0005    # hertz
+      end_frequency: 0.0144      # hertz
+      sweep_steps: 1000          # samples per sweep (4,000 s)
+    random_each_step: {}         # a new random pump voltage every sample (no knobs)
+    custom:                      # your own function in equation.py
+      function: make_input_signal
+
+  training_steps: 40000          # the real benchmark has 1,024 measured samples
+  validation_steps: 10000
+  test_steps: 10000
+  data_seed: 12345
+
+# ---------------------------------------------------------------------------------------------------------
+# Simulation of the true system
+# ---------------------------------------------------------------------------------------------------------
+simulation:
+  method: runge_kutta_4          # fourth-order Runge-Kutta
+  substeps: 20                   # 20 small steps of 0.2 s inside every 4 s sample (the overflow switch is steep)
+  lower_limits:                  # a water level can never be negative
+    upper_level: 0.0
+    lower_level: 0.0
+
+# ---------------------------------------------------------------------------------------------------------
+# Model: Tether (the same sizes as the other systems)
+# ---------------------------------------------------------------------------------------------------------
+model:
+  width: 12
+  layers: 2
+  hidden_width: 44
+
+# ---------------------------------------------------------------------------------------------------------
+# Training: Progressive Horizon Training (the same recipe as the other systems)
+# ---------------------------------------------------------------------------------------------------------
+training:
+  seed: 0
+
+  # --- the horizon knobs ---
+  horizon_start: 5
+  horizon_final: 50              # 50 samples = 200 seconds of chained prediction
+  horizon_growth_epochs: 25
+  one_step_loss_weight: 0.5
+
+  # --- the usual training knobs ---
+  epochs: 80
+  batch_size: 128
+  learning_rate: 0.002
+  warmup_epochs: 3
+  final_learning_rate_fraction: 0.01
+  weight_decay: 0.00001
+  gradient_clip: 1.0
+
+  # --- windows cut from the trajectories ---
+  context_steps: 10
+  window_stride: 5
+
+  # --- safety ---
+  state_clamp: 50.0
+  max_bad_batch_fraction: 0.5
+
+# ---------------------------------------------------------------------------------------------------------
+# Prediction test
+# ---------------------------------------------------------------------------------------------------------
+prediction:
+  horizons_to_test: [10, 20, 50, 100]
+  max_test_windows: 2000
+
+  # A BRAND-NEW test trajectory (used by --task predict only; or switch it on with --new-test-data yes)
+  new_test_data:
+    use: false
+    seed: 777
+    steps: 10000
+    start_range:
+      upper_level: [1.0, 9.0]
+      lower_level: [1.0, 9.0]
+    input_amplitude:
+      pump: 4.5
+    input_signal: null           # null = the training signal; or a type such as chirp (also --input-signal)
+
+device: cpu

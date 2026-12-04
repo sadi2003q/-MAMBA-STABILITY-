@@ -1,0 +1,83 @@
+# Cart-pole — model predictive control: keep the pole balanced UPRIGHT and bring the cart back to the centre.
+#
+# The upright pole is an UNSTABLE resting point: without control it falls within about a second.
+# This system has no Cevaal et al. set-up, so every value below is OUR OWN CHOICE (to disclose), fixed on
+# 4 Dec 2026 before any run.
+#
+# Check before fixing these values (true equation only, no Tether, 4 Dec 2026): a planner with the true
+# equation, these weights and a 10-step horizon, solved to the end by a standard optimiser (not the Adam
+# solver below), brought every tested start to rest (final distance below 0.001 after 8 seconds).
+# The Adam solver here does only 20 rounds per plan, so the "true equation" controller in the real run is the
+# fair reference, not that check.
+
+# ---------------------------------------------------------------------------------------------------------
+# The task
+# ---------------------------------------------------------------------------------------------------------
+task:
+  goal_state:                    # pole straight up, everything still, cart at the centre
+    cart_position: 0.0
+    cart_velocity: 0.0
+    pole_sin: 0.0
+    pole_cos: 1.0
+    pole_speed: 0.0
+  scored_state: [cart_position, pole_sin]   # tracking error = sum over time of (cart position)^2 + (sine of tilt)^2
+
+  number_of_starts: 100
+  start_seed: 2026               # the same starting points for every controller
+  start_range:                   # small tilts near upright, small motions
+    cart_position: [-0.3, 0.3]   # metres
+    cart_velocity: [-0.3, 0.3]   # metres per second
+    pole_sin: [-0.1, 0.1]        # about -6 to +6 degrees
+    pole_cos: [0.995, 1.0]       # drawn separately from the sine; equation.py rescales them to length 1
+    pole_speed: [-0.3, 0.3]      # radians per second
+
+  steps: 100                     # control steps per run (100 x 0.1 s = 10 seconds)
+  rest_distance: 0.05            # "at rest" = distance to the goal (all five states) below this at the end
+  timing_steps: 30               # one system alone, to measure planning time per step
+
+# ---------------------------------------------------------------------------------------------------------
+# The planner
+# ---------------------------------------------------------------------------------------------------------
+planner:
+  planning_horizon: 10           # 10 steps = 1 second ahead (the pole falls in about a second)
+
+  state_weights:                 # penalty on (state - goal)^2 at planned steps 1 .. 9
+    cart_position: 10.0
+    cart_velocity: 1.0
+    pole_sin: 100.0              # keeping the pole upright matters most
+    pole_cos: 100.0
+    pole_speed: 1.0
+  final_state_weights:           # penalty at the last planned step (10): 5 times the step weights
+    cart_position: 50.0
+    cart_velocity: 5.0
+    pole_sin: 500.0
+    pole_cos: 500.0
+    pole_speed: 5.0
+  input_change_weights:          # penalty on the change of the push from one step to the next
+    push: 0.5
+  input_limits:                  # the training data never went beyond 20 newtons
+    push: [-20.0, 20.0]
+
+  # --- solver (Adam on the planned pushes) ---
+  solver_rounds: 20              # the same as Van der Pol
+  solver_rounds_first_plan: 50
+  solver_step_size: 0.5          # the same as Van der Pol (push range of the same size)
+  threads: 1
+
+  # --- offset-free correction (the same as Van der Pol and four-tank) ---
+  offset_free: true
+  offset_filter: 0.5
+
+# ---------------------------------------------------------------------------------------------------------
+# Pass rules for the Tether controller (fixed BEFORE running)
+# ---------------------------------------------------------------------------------------------------------
+pass_rules:
+  all_reach_rest: true                  # every start must be balanced and at rest at the end
+  max_error_above_true_percent: 20      # median tracking error at most 20% above the true-equation controller
+  max_planning_seconds: 0.1             # median planning time below the time step
+
+# ---------------------------------------------------------------------------------------------------------
+# Check Tether's predictions on test data before control starts
+# ---------------------------------------------------------------------------------------------------------
+predictor_check:
+  windows: 200
