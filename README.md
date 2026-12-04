@@ -20,7 +20,7 @@ You write **two files** for your system: the equation and the knobs. The library
 ### On Kaggle
 
 ```
-git clone -b tether-library https://github.com/sadi2003q/-MAMBA-STABILITY-.git /kaggle/working/-MAMBA-STABILITY-
+git clone https://github.com/sadi2003q/-MAMBA-STABILITY-.git /kaggle/working/-MAMBA-STABILITY-
 ```
 
 ```
@@ -211,7 +211,12 @@ Planning time depends on the machine; the earlier number was measured on the hom
 
 ---
 
-## Earlier research code
+## Branches
 
-The full history of the experiments (certificate ablations, Chain-Mamba, baselines, the arXiv seed-0 runs)
-stays on the `main` branch.
+| Branch | What it holds |
+|---|---|
+| `main` (this one) | the Tether library and the system equations, nothing else |
+| `experiments` | a copy of the library plus all research code (baselines, Mamba variants, ablations, diagnosis, control) and `run_all_experiments.sh`, which reruns every experiment of the paper |
+| `testing` | a copy of `main` for trying changes before they go to `main` |
+
+Every experiment is run on the `experiments` branch. Older branches are kept as tags (`archive/<name>`).
