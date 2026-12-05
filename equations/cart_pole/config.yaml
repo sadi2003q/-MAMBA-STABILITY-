@@ -11,6 +11,15 @@
 #   so the model would never see the upright region it must balance in. That is why the limit is 20.
 #   Risk (honest): the upright-and-slow region is only about 1% of the data, so balancing control is the
 #   hard part of this system.
+#
+# CHANGED on 5 Dec 2026, AFTER the first result (to disclose):
+#   First run (push 20, lowest wave 0.05 Hz, 40,000 steps): control NOT YET. Tether balanced the pole in every
+#   start but steered the cart to a spot about 0.15 m left of the goal and kept circling it.
+#   Diagnosis: too little training data with the pole upright, slow AND the cart near the centre (122 samples),
+#   and the cart roamed about +-5 m, so 0.05 m precision was about 0.35% of its range.
+#   New data (check of the true equation only): push 25, lowest wave 0.2 Hz, 160,000 steps ->
+#   cart within about +-2 m, 1,423 such samples (about 12 times more).
+#   Rule fixed before the new run: the control pass rules in control.yaml stay exactly the same.
 
 # ---------------------------------------------------------------------------------------------------------
 # Data: made automatically from equation.py
@@ -27,8 +36,8 @@ data:
 
   input_centre:                  # the push swings around this value ...
     push: 0.0
-  input_amplitude:               # ... by at most this much (so the push stays between -20 and +20 newtons)
-    push: 20.0
+  input_amplitude:               # ... by at most this much (so the push stays between -25 and +25 newtons)
+    push: 25.0                   # was 20.0 before 5 Dec 2026
 
   input_signal:                  # the made-up input used to CREATE the training data
     type: multisine              # multisine | step_and_hold | binary_switching | chirp | random_each_step | custom
@@ -36,7 +45,7 @@ data:
 
     # The knobs of every type. Only the chosen type's knobs are used; all are optional (defaults exist).
     multisine:                   # many sine waves added together   <- USED
-      lowest_frequency: 0.05     # hertz (much slower waves would push the cart far along the track)
+      lowest_frequency: 0.2      # hertz (was 0.05 before 5 Dec 2026; slower waves drag the cart far along the track)
       highest_frequency: 2.0     # hertz (the fastest a time step of 0.1 s can show is 5)
       number_of_waves: 30
       spacing: linear
@@ -54,7 +63,7 @@ data:
     custom:                      # your own function in equation.py
       function: make_input_signal
 
-  training_steps: 40000          # the same as Van der Pol and four-tank
+  training_steps: 160000         # was 40,000 before 5 Dec 2026 (4 times more data)
   validation_steps: 10000        # used to pick the best epoch
   test_steps: 10000              # used only for the final test
   data_seed: 12345               # the data is the same for every training seed
@@ -125,7 +134,7 @@ prediction:
       pole_cos: [0.99, 1.0]
       pole_speed: [-0.5, 0.5]
     input_amplitude:
-      push: 20.0
+      push: 25.0                 # made like the training data (was 20.0 before 5 Dec 2026)
     input_signal: null           # null = the training signal; or a type such as chirp (also --input-signal)
 
 device: cpu

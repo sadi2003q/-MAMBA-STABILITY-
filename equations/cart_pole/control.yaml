@@ -55,7 +55,7 @@ planner:
     pole_speed: 5.0
   input_change_weights:          # penalty on the change of the push from one step to the next
     push: 0.5
-  input_limits:                  # the training data never went beyond 20 newtons
+  input_limits:                  # inside the training data's range (25 newtons since 5 Dec 2026)
     push: [-20.0, 20.0]
 
   # --- solver (Adam on the planned pushes) ---
